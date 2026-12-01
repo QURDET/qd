@@ -1324,6 +1324,8 @@
             <li><a href="#cards">Cards</a></li>
             <li><a href="#preorder">Buy Now</a></li>
             <li><a href="#faq">FAQ</a></li>
+            <li><a href="basket.html">Basket</a></li>
+            <li><a href="track.html">Track Order</a></li>
             <li><a href="instagram.html">Instagram</a></li>
             <li><a href="contactus.html">Contact</a></li>
         </ul>
@@ -1561,7 +1563,7 @@
             <div class="country-options">
                 <button class="country-btn" onclick="goToCheckout('ukusau')">
                     <span class="country-label">Order online for delivery</span>
-                    <span class="country-sublabel">UK, US, Canada, Australia and Tanzania (Dar es Salaam)</span>
+                    <span class="country-sublabel">UK, US, Canada, Australia and Tanzania (Dar es Salaam). Adds it to your basket.</span>
                 </button>
             </div>
             <!-- Local ways to buy, besides ordering delivery from our shop above -->
@@ -1790,10 +1792,12 @@
             document.getElementById('countryModalOverlay').classList.remove('active');
         }
 
-        /* Open the shop for the chosen country */
+        /* Add Shia Deal to the basket and go to the basket page to pay.
+           (countryLinks above is the old SumUp shop link, still offered on the basket page as a backup.) */
         function goToCheckout(countryCode) {
             closeCountryModal();
-            window.open(countryLinks[countryCode], '_blank');
+            QDBasket.add('shia-deal');
+            window.location.href = 'basket.html';
         }
 
         /* ============================================
@@ -1818,5 +1822,7 @@
         }
 
     </script>
+    <!-- Basket: keeps the basket in the browser and shows the basket button -->
+    <script src="shop.js"></script>
 </body>
 </html>

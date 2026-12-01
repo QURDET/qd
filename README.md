@@ -17,7 +17,9 @@ The site is hosted on **Cloudflare Pages**.
 | File | Purpose |
 |------|---------|
 | `index.html` | Qur'an Detectives home page |
-| `shiadeal.html` | Shia Deal game page (shop link, collection info) |
+| `shiadeal.html` | Shia Deal game page (Buy Now adds to the basket, collection info) |
+| `basket.html` | Basket and checkout: delivery region, address, then card payment on the page with SumUp's Payment Widget |
+| `track.html` | Customers look up an order (order number + email, or the link in their email) and see its status and tracking |
 | `shiadealpage.html` | Redirect to the Shia Deal page |
 | `playshiadeal.html` | Play Shia Deal in the browser: vs AI, local pass-and-play, or online multiplayer (room codes, peer-to-peer via PeerJS; the host's browser runs the game) |
 | `sdrescources.html` | Shia Deal resources (rules, printables) |
@@ -29,6 +31,7 @@ The site is hosted on **Cloudflare Pages**.
 
 ## Assets
 
+- `shop.js` / `shop.css`: the basket (kept in the browser) and the shared look of the basket and tracking pages.
 - `cards/`: Shia Deal card images. The prefix shows the card type: `action_`, `money_`, `property_`, `rent_`, `wild_`.
 - `backface (TO PRINT on Back of ALL cards).pdf`: the print-ready back of every card.
 - `Bely Display.ttf`: the site font.
@@ -39,6 +42,8 @@ The site is hosted on **Cloudflare Pages**.
 All routes live under `/api/`. Main endpoints:
 
 - `GET /api/health`
+- Shop (public): `GET /api/shop`, `POST /api/shop/checkout`, `/api/shop/pay`, `/api/shop/confirm`, `/api/shop/track`, `/api/shop/sumup-webhook` (SumUp calls this; we always re-check the payment with SumUp), and on staging only `/api/shop/simulate-pay`
+- Orders (staff): `GET /api/orders`, `GET` / `PUT` / `DELETE /api/orders/:id`, `GET` / `PUT /api/shop/config` (prices and shipping)
 - `GET` / `PUT /api/inventory`
 - `GET` / `PUT /api/users`
 - `POST /api/login`
@@ -72,4 +77,4 @@ For local testing, set passwords with the `ADMIN_PASSWORD` and `STAFF_PASSWORD` 
 - The Preview `QD_DATA` binding points to its own KV namespace (`QD_DATA_STAGING`), so staging never reads or changes live orders, contacts, users or stock. A fresh staging namespace starts with the default data in `functions/api/[[route]].js`.
 - The Preview variable `SITE_ENV=staging` puts `[STAGING]` in front of every email subject. `GET /api/health` reports which one you are on.
 - `_headers` tells search engines not to index the staging site.
-- Secrets (`RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `INSTAGRAM_APP_SECRET`) are set separately for Preview. Without them staging still works, but email and Instagram features show a "not set up" error.
+- Secrets (`RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `INSTAGRAM_APP_SECRET`, `SUMUP_API_KEY`, `SUMUP_MERCHANT_CODE`) are set separately for Preview. Use a SumUp **sandbox** merchant's key and code for Preview, and the real ones for Production. Without SumUp secrets, staging lets you simulate a payment, and the live basket points people to the SumUp shop instead. Without them staging still works, but email and Instagram features show a "not set up" error.

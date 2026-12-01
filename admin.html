@@ -508,6 +508,27 @@
 
         td select:focus { border-color: #7B3F5E; }
 
+        /* ORDERS */
+        .order-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+        .order-filters input { flex: 1; min-width: 200px; padding: 8px 12px; border: 1.5px solid #E8D5C4; border-radius: 10px; font-family: inherit; font-size: 0.85rem; }
+        .badge-paid { background: #FFF3CD; color: #856404; }
+        .badge-unpaid { background: #ECECEC; color: #555; }
+        .order-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+        @media (max-width: 640px) { .order-grid { grid-template-columns: 1fr; } }
+        .order-box { background: #FBF6F0; border-radius: 12px; padding: 12px 14px; font-size: 0.86rem; line-height: 1.55; }
+        .order-box h4 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: #9B7B6E; margin-bottom: 6px; }
+        .order-lines td { padding: 4px 0; border: none; font-size: 0.86rem; }
+        .order-history { font-size: 0.82rem; color: #6b5548; margin: 0; padding-left: 18px; }
+        .test-tag { background: #FFE0CC; color: #7D3C00; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-left: 4px; }
+        .shop-set-h { margin: 16px 0 8px; font-size: 0.9rem; color: #3B2417; }
+        .shop-set-table { min-width: 600px; }
+        .shop-set-table td { padding: 4px; }
+        .shop-set-table input[type=text], .shop-set-table input[type=number] { width: 100%; padding: 6px 8px; border: 1.5px solid #E8D5C4; border-radius: 8px; font-family: inherit; font-size: 0.82rem; }
+        [data-theme="dark"] .order-box { background: #1a1310; }
+        [data-theme="dark"] .order-history { color: #C8A882; }
+        [data-theme="dark"] .shop-set-h { color: #EFE0CE; }
+        [data-theme="dark"] .order-filters input, [data-theme="dark"] .shop-set-table input[type=text], [data-theme="dark"] .shop-set-table input[type=number] { background: #1a1310; border-color: #4a3020; color: #EFE0CE; }
+
         /* MODAL */
         .modal-overlay {
             display: none;
@@ -805,6 +826,9 @@
                 <div class="nav-item active" onclick="showTab('dashboard')" id="nav-dashboard">
                     <span class="icon">📊</span> Dashboard
                 </div>
+                <div class="nav-item" onclick="showTab('orders')" id="nav-orders">
+                    <span class="icon">🛒</span> Orders <span id="orders-badge" style="display:none;background:#7B3F5E;color:#fff;font-size:0.7rem;padding:1px 7px;border-radius:20px;margin-left:4px;font-weight:700"></span>
+                </div>
                 <div class="nav-item" onclick="showTab('team')" id="nav-team">
                     <span class="icon">👥</span> Team
                 </div>
@@ -861,6 +885,29 @@
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- ORDERS (shop orders paid on the website) -->
+                <div id="tab-orders" class="tab-section">
+                    <div class="section-header">
+                        <h3>Orders</h3>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap">
+                            <button class="btn btn-outline btn-sm" onclick="loadOrders()">↻ Refresh</button>
+                            <button class="btn btn-outline btn-sm" id="btn-shop-settings" onclick="openShopSettings()">⚙️ Prices &amp; shipping</button>
+                        </div>
+                    </div>
+                    <div id="orders-notice"></div>
+                    <div class="order-filters">
+                        <button class="email-view-btn active" data-of="todo" onclick="setOrderFilter('todo')">To do <span class="email-pill" id="of-todo-count"></span></button>
+                        <button class="email-view-btn" data-of="sent" onclick="setOrderFilter('sent')">Sent / done</button>
+                        <button class="email-view-btn" data-of="all" onclick="setOrderFilter('all')">All paid</button>
+                        <button class="email-view-btn" data-of="unpaid" onclick="setOrderFilter('unpaid')">Unpaid</button>
+                        <input type="search" id="order-search" placeholder="Search name, email or order no." oninput="renderOrders()">
+                    </div>
+                    <div class="table-card"><div style="overflow-x:auto"><table>
+                        <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Going to</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead>
+                        <tbody id="orders-body"></tbody>
+                    </table></div></div>
                 </div>
 
                 <!-- TEAM -->
@@ -1167,6 +1214,38 @@
     </div>
 </div>
 
+<!-- ── ORDER DETAILS ── -->
+<div class="modal-overlay" id="order-modal">
+    <div class="modal" style="width:680px">
+        <div id="order-modal-body"></div>
+    </div>
+</div>
+
+<!-- ── SHOP PRICES & SHIPPING ── -->
+<div class="modal-overlay" id="shop-settings-modal">
+    <div class="modal" style="width:760px">
+        <h3>Prices &amp; shipping</h3>
+        <p style="font-size:0.85rem;color:#9B7B6E;margin:-12px 0 16px">These are what customers pay in the basket. Prices are in £. Changes apply straight away on this site.</p>
+        <h4 class="shop-set-h">Products</h4>
+        <div style="overflow-x:auto"><table class="shop-set-table">
+            <thead><tr><th>On sale</th><th>Name</th><th>Price £</th><th>Image file</th><th>Stock SKU</th><th></th></tr></thead>
+            <tbody id="ss-products"></tbody>
+        </table></div>
+        <button class="btn btn-outline btn-sm" onclick="ssAddRow('products')">+ Add product</button>
+        <h4 class="shop-set-h">Shipping options</h4>
+        <div style="overflow-x:auto"><table class="shop-set-table">
+            <thead><tr><th>On</th><th>Name customers see</th><th>First item £</th><th>Each extra £</th><th>Collection</th><th></th></tr></thead>
+            <tbody id="ss-shipping"></tbody>
+        </table></div>
+        <button class="btn btn-outline btn-sm" onclick="ssAddRow('shipping')">+ Add shipping option</button>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin-top:12px">"Stock SKU" links a product to a row in your inventory, so paid orders take it off stock. Collection options don't ask for an address.</p>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closeModal('shop-settings-modal')">Cancel</button>
+            <button class="btn btn-purple" onclick="saveShopSettings()">Save</button>
+        </div>
+    </div>
+</div>
+
 <!-- ── POP-UP (confirm / message) ── -->
 <div class="modal-overlay" id="qd-confirm">
     <div class="modal qd-dialog" role="dialog" aria-modal="true" aria-labelledby="qd-confirm-title">
@@ -1369,6 +1448,8 @@ function showPanel() {
     document.getElementById('nav-team').style.display         = isAdmin   ? 'flex'  : 'none';
     document.getElementById('nav-members').style.display      = isAdmin   ? 'flex'  : 'none';
     document.getElementById('btn-add-member').style.display   = isAdmin   ? ''      : 'none';
+    document.getElementById('btn-shop-settings').style.display = isAdmin  ? ''      : 'none';
+    api('/api/orders').then(r => r.ok ? r.json() : null).then(d => { if (d) { _orders = d.orders || []; _orderStatuses = d.statuses || {}; updateOrdersBadge(); } }).catch(() => {});
     document.getElementById('btn-add-reg-member').style.display = isAdmin ? ''      : 'none';
     const canEmail = isBuilder || (currentUser.emailSenders || []).length > 0;
     document.getElementById('nav-email').style.display        = canEmail  ? 'flex'  : 'none';
@@ -1400,7 +1481,7 @@ function showPanel() {
 // ─────────────────────────────────────────────
 // NAVIGATION
 // ─────────────────────────────────────────────
-const TAB_TITLES = { dashboard: 'Dashboard', team: 'Team', messages: 'Messages', members: 'Members', email: 'Email' };
+const TAB_TITLES = { dashboard: 'Dashboard', orders: 'Orders', team: 'Team', messages: 'Messages', members: 'Members', email: 'Email' };
 
 function showTab(tab) {
     document.querySelectorAll('.tab-section').forEach(el => el.classList.remove('active'));
@@ -1410,6 +1491,7 @@ function showTab(tab) {
     document.getElementById('page-title').textContent = TAB_TITLES[tab];
     closeSidebar();
     if (tab === 'dashboard') renderDashboard();
+    if (tab === 'orders')    loadOrders();
     if (tab === 'team')      renderTeam();
     if (tab === 'messages')  loadAllMessages();
     if (tab === 'members')   renderMembers();
@@ -1439,7 +1521,18 @@ async function renderDashboard() {
             <div class="s-val">${activeMembers}</div>
             <div class="s-sub">active memberships</div>
         </div>
+        <div class="stat-card clickable" onclick="showTab('orders')">
+            <div class="s-label">Orders to send</div>
+            <div class="s-val" id="dash-orders-todo">–</div>
+            <div class="s-sub">paid, not yet sent</div>
+        </div>
     `;
+    api('/api/orders').then(r => r.ok ? r.json() : null).then(d => {
+        if (!d) return;
+        _orders = d.orders || []; _orderStatuses = d.statuses || {}; updateOrdersBadge();
+        const el = document.getElementById('dash-orders-todo');
+        if (el) el.textContent = _orders.filter(o => ORDER_TODO.includes(o.status)).length;
+    }).catch(() => {});
     renderEmailStats();
 }
 
@@ -1925,6 +2018,222 @@ async function renderEmailTab() {
 
     loadInbox();
     loadSentEmails();
+}
+
+// ─────────────────────────────────────────────
+// ORDERS (paid on the website through SumUp)
+// ─────────────────────────────────────────────
+let _orders = [], _orderStatuses = {}, _orderFilter = 'todo', _orderInfo = {};
+const ORDER_TODO = ['paid', 'processing', 'packed', 'ready_to_collect'];
+const ORDER_DONE = ['shipped', 'delivered', 'collected', 'cancelled', 'refunded'];
+const ORDER_BADGE = { awaiting_payment: 'unpaid', paid: 'paid', processing: 'processing', packed: 'processing', ready_to_collect: 'shipped',
+    shipped: 'shipped', delivered: 'delivered', collected: 'delivered', cancelled: 'cancelled', refunded: 'cancelled' };
+const fmtGBP = n => '£' + Number(n || 0).toFixed(2);
+const fmtDate = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function orderBadge(status) {
+    return `<span class="badge badge-${ORDER_BADGE[status] || 'pending'}">${escHtml(_orderStatuses[status] || status)}</span>`;
+}
+
+async function loadOrders() {
+    document.getElementById('orders-body').innerHTML = '<tr><td colspan="8" style="text-align:center;color:#9B7B6E;padding:24px">Loading…</td></tr>';
+    try {
+        const r = await api('/api/orders');
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Could not load orders.');
+        _orders = data.orders || []; _orderStatuses = data.statuses || {}; _orderInfo = data;
+    } catch (e) {
+        document.getElementById('orders-body').innerHTML = `<tr><td colspan="8" style="color:#C0392B;padding:20px">${escHtml(e.message)}</td></tr>`;
+        return;
+    }
+    const n = document.getElementById('orders-notice');
+    n.innerHTML = !_orderInfo.paymentsReady
+        ? `<div class="table-card" style="padding:12px 16px;margin-bottom:14px;font-size:0.85rem;background:#FFF3CD;color:#856404">Card payment isn't connected to SumUp on this site yet. ${_orderInfo.staging ? 'On staging you can place test orders with a simulated payment.' : 'Customers are sent to the SumUp shop instead.'}</div>`
+        : (_orderInfo.staging ? `<div class="table-card" style="padding:12px 16px;margin-bottom:14px;font-size:0.85rem;background:#FFF3CD;color:#856404">Staging site: these are test orders.</div>` : '');
+    updateOrdersBadge();
+    renderOrders();
+}
+
+function updateOrdersBadge() {
+    const todo = _orders.filter(o => ORDER_TODO.includes(o.status)).length;
+    const b = document.getElementById('orders-badge');
+    if (b) { b.textContent = todo; b.style.display = todo ? '' : 'none'; }
+    const c = document.getElementById('of-todo-count');
+    if (c) { c.textContent = todo; c.style.display = todo ? '' : 'none'; }
+}
+
+function setOrderFilter(f) {
+    _orderFilter = f;
+    document.querySelectorAll('[data-of]').forEach(b => b.classList.toggle('active', b.dataset.of === f));
+    renderOrders();
+}
+
+function renderOrders() {
+    const q = (document.getElementById('order-search').value || '').trim().toLowerCase();
+    const list = _orders.filter(o => {
+        if (_orderFilter === 'todo' && !ORDER_TODO.includes(o.status)) return false;
+        if (_orderFilter === 'sent' && !ORDER_DONE.includes(o.status)) return false;
+        if (_orderFilter === 'all' && o.status === 'awaiting_payment') return false;
+        if (_orderFilter === 'unpaid' && o.status !== 'awaiting_payment') return false;
+        return !q || [o.id, o.name, o.email].some(v => String(v || '').toLowerCase().includes(q));
+    });
+    const empty = { todo: 'Nothing to send right now. 🎉', sent: 'No sent orders yet.', all: 'No paid orders yet.', unpaid: 'No unpaid orders.' }[_orderFilter];
+    document.getElementById('orders-body').innerHTML = list.length ? list.map(o => `
+        <tr style="cursor:pointer" onclick="openOrder('${escHtml(o.id)}')">
+            <td><strong>${escHtml(o.id)}</strong>${o.test ? '<span class="test-tag">TEST</span>' : ''}</td>
+            <td>${fmtDate(o.createdAt)}</td>
+            <td>${escHtml(o.name)}<div style="font-size:0.75rem;color:#9B7B6E">${escHtml(o.email)}</div></td>
+            <td>${escHtml(o.region)}</td>
+            <td>${o.items}</td>
+            <td>${fmtGBP(o.total)}</td>
+            <td>${orderBadge(o.status)}${o.tracking ? ' 📦' : ''}</td>
+            <td><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();openOrder('${escHtml(o.id)}')">Open</button></td>
+        </tr>`).join('') : `<tr><td colspan="8"><div class="empty-state"><div class="e-icon">🛒</div>${empty}</div></td></tr>`;
+}
+
+async function openOrder(id, check) {
+    const body = document.getElementById('order-modal-body');
+    body.innerHTML = '<p style="color:#9B7B6E">Loading…</p>';
+    openModal('order-modal');
+    const r = await api('/api/orders/' + encodeURIComponent(id) + (check ? '?check=1' : ''));
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) { body.innerHTML = `<p style="color:#C0392B">${escHtml(o.error || 'Could not load the order.')}</p>`; return; }
+    if (check) await loadOrders();
+    const isViewer = currentUser.role === 'viewer';
+    const isAdminU = currentUser.role === 'admin' || currentUser.role === 'builder';
+    const a = o.address || {};
+    const t = o.tracking || {};
+    const p = o.payment || {};
+    const statusOpts = Object.keys(_orderStatuses).filter(s => s !== 'awaiting_payment' || o.status === 'awaiting_payment')
+        .filter(s => o.collection ? !['shipped', 'delivered'].includes(s) : !['ready_to_collect', 'collected'].includes(s))
+        .map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${escHtml(_orderStatuses[s])}</option>`).join('');
+    body.innerHTML = `
+        <h3 style="margin-bottom:6px">Order ${escHtml(o.id)} ${o.test ? '<span class="test-tag">TEST</span>' : ''}</h3>
+        <p style="margin-bottom:18px;font-size:0.85rem;color:#9B7B6E">${fmtDate(o.createdAt)} · ${orderBadge(o.status)}</p>
+        <div class="order-grid">
+            <div class="order-box">
+                <h4>${o.collection ? 'Collection' : 'Send to'}</h4>
+                ${o.collection ? escHtml(o.regionName) : [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).map(escHtml).join('<br>')}
+                <div style="margin-top:8px"><a href="mailto:${escHtml(o.customer.email)}">${escHtml(o.customer.email)}</a>${o.customer.phone ? '<br>' + escHtml(o.customer.phone) : ''}</div>
+                ${o.customer.note ? `<div style="margin-top:8px"><strong>Note:</strong> ${escHtml(o.customer.note)}</div>` : ''}
+            </div>
+            <div class="order-box">
+                <h4>Items</h4>
+                <table class="order-lines" style="min-width:0">
+                    ${o.items.map(i => `<tr><td>${i.qty} × ${escHtml(i.name)}</td><td style="text-align:right">${fmtGBP(i.price * i.qty)}</td></tr>`).join('')}
+                    <tr><td>Shipping (${escHtml(o.regionName)})</td><td style="text-align:right">${fmtGBP(o.shipping)}</td></tr>
+                    <tr><td><strong>Total</strong></td><td style="text-align:right"><strong>${fmtGBP(o.total)}</strong></td></tr>
+                </table>
+                <div style="margin-top:8px;font-size:0.78rem;color:#9B7B6E">
+                    ${p.simulated ? 'Simulated payment (staging test)' : p.transactionCode ? 'SumUp transaction: ' + escHtml(p.transactionCode) : 'SumUp status: ' + escHtml(p.sumupStatus || 'not started')}
+                </div>
+            </div>
+        </div>
+        ${o.status === 'awaiting_payment' ? `<div class="order-box" style="margin-bottom:16px">This order hasn't been paid. Don't send it.
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-outline btn-sm" onclick="openOrder('${escHtml(o.id)}', true)">Check payment with SumUp</button>
+                ${isAdminU ? `<button class="btn btn-outline btn-sm" style="color:#C0392B;border-color:#E6B0AA" onclick="deleteOrder('${escHtml(o.id)}')">Delete unpaid order</button>` : ''}
+            </div></div>` : ''}
+        ${isViewer ? '' : `
+        <div class="two-col">
+            <div class="form-group"><label>Status</label><select id="om-status">${statusOpts}</select></div>
+            <div class="form-group"><label>Courier</label><input id="om-carrier" value="${escHtml(t.carrier || '')}" placeholder="e.g. Royal Mail"></div>
+        </div>
+        <div class="two-col">
+            <div class="form-group"><label>Tracking number</label><input id="om-number" value="${escHtml(t.number || '')}"></div>
+            <div class="form-group"><label>Tracking link <span style="font-weight:400;font-size:0.75rem">(optional)</span></label><input id="om-url" value="${escHtml(t.url || '')}" placeholder="https://..."></div>
+        </div>
+        <div class="form-group"><label>Message to the customer <span style="font-weight:400;font-size:0.75rem">(optional, shown on their tracking page)</span></label><input id="om-message" maxlength="500"></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin-bottom:14px"><input type="checkbox" id="om-notify" checked> Email the customer when the status changes</label>
+        <div class="form-group"><label>Staff notes <span style="font-weight:400;font-size:0.75rem">(only staff see these)</span></label><textarea id="om-notes" rows="2">${escHtml(o.staffNotes || '')}</textarea></div>`}
+        <div class="order-box" style="margin-top:4px">
+            <h4>History</h4>
+            <ul class="order-history">${(o.history || []).slice().reverse().map(h => `<li>${fmtDate(h.at)}: ${escHtml(_orderStatuses[h.status] || h.status)}${h.message ? ' – ' + escHtml(h.message) : ''}${h.by ? ' (' + escHtml(h.by) + ')' : ''}</li>`).join('')}</ul>
+            <div style="margin-top:8px;font-size:0.78rem"><a href="${escHtml(o.trackUrl)}" target="_blank" rel="noopener">Customer's tracking page ↗</a></div>
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-outline" onclick="closeModal('order-modal')">Close</button>
+            ${isViewer ? '' : `<button class="btn btn-purple" onclick="saveOrder('${escHtml(o.id)}', '${escHtml(o.status)}')">Save</button>`}
+        </div>`;
+}
+
+async function saveOrder(id, oldStatus) {
+    const v = k => document.getElementById(k).value;
+    const status = v('om-status');
+    const payload = {
+        status, message: v('om-message'), notifyCustomer: document.getElementById('om-notify').checked,
+        tracking: { carrier: v('om-carrier'), number: v('om-number'), url: v('om-url') },
+        staffNotes: v('om-notes'),
+    };
+    if (payload.tracking.url && !/^https:\/\//i.test(payload.tracking.url)) return qdMessage('Check the tracking link', 'The tracking link needs to start with https://');
+    if (status === 'shipped' && oldStatus !== 'shipped' && !payload.tracking.number) {
+        const go = await qdConfirm({ title: 'No tracking number', html: 'Mark as shipped without a tracking number?', okText: 'Yes, save', icon: '📦' });
+        if (!go) return;
+    }
+    const r = await api('/api/orders/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(payload) });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) return qdMessage('Could not save', escHtml(o.error || 'Please try again.'));
+    closeModal('order-modal');
+    await loadOrders();
+    if (status !== oldStatus && payload.notifyCustomer) {
+        qdMessage(o.emailed ? 'Saved and emailed' : 'Saved', o.emailed ? 'The customer has been emailed about the update.' : "Saved, but the email to the customer couldn't be sent (check the email setup).", o.emailed ? '✅' : '⚠️');
+    }
+}
+
+async function deleteOrder(id) {
+    const go = await qdConfirm({ title: 'Delete this unpaid order?', html: 'Only do this if the customer never paid. This cannot be undone.', okText: 'Delete', danger: true, icon: '🗑️' });
+    if (!go) return;
+    const r = await api('/api/orders/' + encodeURIComponent(id), { method: 'DELETE' });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) return qdMessage('Could not delete', escHtml(o.error || 'Please try again.'));
+    closeModal('order-modal');
+    loadOrders();
+}
+
+// ── Prices & shipping ──
+let _shopCfg = null;
+async function openShopSettings() {
+    const r = await api('/api/shop/config');
+    _shopCfg = await r.json().catch(() => null);
+    if (!r.ok || !_shopCfg) return qdMessage('Could not load', 'Please try again.');
+    ssRender();
+    openModal('shop-settings-modal');
+}
+function ssRender() {
+    const chk = (v, f) => `<input type="checkbox" data-f="${f}" ${v ? 'checked' : ''}>`;
+    const txt = (v, f, ph) => `<input type="text" data-f="${f}" value="${escHtml(v == null ? '' : v)}" placeholder="${ph || ''}">`;
+    const num = (v, f) => `<input type="number" step="0.01" min="0" data-f="${f}" value="${Number(v || 0).toFixed(2)}">`;
+    document.getElementById('ss-products').innerHTML = _shopCfg.products.map((p, i) => `<tr data-id="${escHtml(p.id)}">
+        <td>${chk(p.active !== false, 'active')}</td><td>${txt(p.name, 'name')}</td><td style="width:90px">${num(p.price, 'price')}</td>
+        <td>${txt(p.image, 'image', 'e.g. whats-in-box.jpeg')}</td><td style="width:100px">${txt(p.sku, 'sku')}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="ssRemove('products', ${i})">✕</button></td></tr>`).join('');
+    document.getElementById('ss-shipping').innerHTML = _shopCfg.shipping.map((s, i) => `<tr data-id="${escHtml(s.id)}">
+        <td>${chk(s.active !== false, 'active')}</td><td>${txt(s.name, 'name')}</td><td style="width:90px">${num(s.first, 'first')}</td>
+        <td style="width:90px">${num(s.extra, 'extra')}</td><td style="text-align:center">${chk(s.collection, 'collection')}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="ssRemove('shipping', ${i})">✕</button></td></tr>`).join('');
+}
+function ssCollect() {
+    const read = (tbody, keys) => [...document.querySelectorAll('#' + tbody + ' tr')].map(tr => {
+        const o = { id: tr.dataset.id };
+        tr.querySelectorAll('[data-f]').forEach(el => { o[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value; });
+        return o;
+    });
+    _shopCfg.products = read('ss-products');
+    _shopCfg.shipping = read('ss-shipping');
+}
+function ssAddRow(kind) {
+    ssCollect();
+    const id = (kind === 'products' ? 'product-' : 'ship-') + Date.now().toString(36);
+    _shopCfg[kind].push(kind === 'products' ? { id, name: '', price: 0, image: '', sku: '', active: true } : { id, name: '', first: 0, extra: 0, collection: false, active: true });
+    ssRender();
+}
+function ssRemove(kind, i) { ssCollect(); _shopCfg[kind].splice(i, 1); ssRender(); }
+async function saveShopSettings() {
+    ssCollect();
+    const r = await api('/api/shop/config', { method: 'PUT', body: JSON.stringify(_shopCfg) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return qdMessage('Could not save', escHtml(d.error || 'Please try again.'));
+    closeModal('shop-settings-modal');
+    qdMessage('Saved', 'The new prices and shipping are live on this site.', '✅');
 }
 
 // ── POP-UPS ──

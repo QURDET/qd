@@ -149,6 +149,118 @@ function addrList(v) {
 
 const INBOX_MAX = 1000;
 
+// ── Shop: basket checkout, paid on-site through SumUp's Payment Widget ──
+// Needs two Cloudflare secrets: SUMUP_API_KEY and SUMUP_MERCHANT_CODE.
+// Use a SumUp *sandbox* merchant's key and code on staging, and the real ones on live.
+const SUMUP_API      = 'https://api.sumup.com/v0.1';
+const SHOP_CURRENCY  = 'GBP';
+const SHOP_FALLBACK  = 'https://quran-detectives.sumupstore.com/product/shia-deal';
+const ORDERS_MAX     = 3000;
+const DEFAULT_SHOP = {
+    products: [
+        { id: 'shia-deal', name: 'Shia Deal Card Game', price: 25, image: 'whats-in-box.jpeg',
+          description: 'The complete Shia Deal deck with the official rules. 2-6 players.', sku: '', active: true },
+    ],
+    // first = shipping for the first item, extra = for each item after that.
+    // collection = no delivery address needed.
+    shipping: [
+        { id: 'UK',  name: 'United Kingdom',           first: 3.99,  extra: 1.00, active: true },
+        { id: 'US',  name: 'United States',            first: 12.99, extra: 3.00, active: true },
+        { id: 'CA',  name: 'Canada',                   first: 12.99, extra: 3.00, active: true },
+        { id: 'AU',  name: 'Australia',                first: 14.99, extra: 3.00, active: true },
+        { id: 'TZ',  name: 'Tanzania (Dar es Salaam)', first: 14.99, extra: 3.00, active: true },
+        { id: 'COLLECT-STANMORE',   name: 'Collect from Stanmore (free)',   first: 0, extra: 0, collection: true, active: true },
+        { id: 'COLLECT-BIRMINGHAM', name: 'Collect from Birmingham (free)', first: 0, extra: 0, collection: true, active: true },
+    ],
+};
+// What customers see for each order status
+const ORDER_STATUSES = {
+    awaiting_payment: 'Awaiting payment',
+    paid:             'Order received',
+    processing:       'Being prepared',
+    packed:           'Packed',
+    ready_to_collect: 'Ready to collect',
+    shipped:          'Shipped',
+    delivered:        'Delivered',
+    collected:        'Collected',
+    cancelled:        'Cancelled',
+    refunded:         'Refunded',
+};
+
+const money = n => Math.round(Number(n) * 100) / 100;
+const fmtGBP = n => '£' + money(n).toFixed(2);
+
+function newOrderId() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    return 'QD-' + Array.from(bytes, b => abc[b % abc.length]).join('');
+}
+function newKey() { return crypto.randomUUID().replace(/-/g, ''); }
+
+function cleanStr(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }
+
+// Prices + shipping are always worked out here from the saved shop settings,
+// never trusted from the browser
+function priceBasket(shop, items, regionId) {
+    const lines = [];
+    for (const it of (Array.isArray(items) ? items : [])) {
+        const p = shop.products.find(x => x.id === it.id && x.active !== false);
+        const qty = Math.floor(Number(it.qty));
+        if (!p || !(qty > 0)) continue;
+        if (qty > 20) throw new Error('For more than 20 of one item, please contact us.');
+        const existing = lines.find(l => l.id === p.id);
+        if (existing) existing.qty += qty; else lines.push({ id: p.id, name: p.name, price: money(p.price), qty, sku: p.sku || '' });
+    }
+    if (!lines.length) throw new Error('Your basket is empty.');
+    const region = shop.shipping.find(r => r.id === regionId && r.active !== false);
+    if (!region) throw new Error('Please choose where your order is going.');
+    const count = lines.reduce((s, l) => s + l.qty, 0);
+    const subtotal = money(lines.reduce((s, l) => s + l.price * l.qty, 0));
+    const shipping = money(Number(region.first || 0) + Number(region.extra || 0) * (count - 1));
+    return { lines, region, subtotal, shipping, total: money(subtotal + shipping) };
+}
+
+async function sumupFetch(env, path, opts = {}) {
+    const r = await fetch(SUMUP_API + path, {
+        ...opts,
+        headers: { 'Authorization': 'Bearer ' + env.SUMUP_API_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+        const msg = (data && (data.message || data.error_message || (Array.isArray(data) && data[0] && data[0].message))) || ('SumUp error ' + r.status);
+        throw new Error(msg);
+    }
+    return data;
+}
+
+// What a customer may see about their order (no internal notes, no payment ids)
+function publicOrder(o) {
+    return {
+        id: o.id, createdAt: o.createdAt, status: o.status, statusLabel: ORDER_STATUSES[o.status] || o.status,
+        items: o.items.map(i => ({ name: i.name, price: i.price, qty: i.qty })),
+        subtotal: o.subtotal, shipping: o.shipping, total: o.total, currency: o.currency,
+        region: o.regionName, collection: !!o.collection,
+        name: o.customer.name, city: o.address && o.address.city, country: o.address && o.address.country,
+        tracking: o.tracking || null,
+        history: (o.history || []).filter(h => h.public !== false).map(h => ({ at: h.at, status: h.status, label: ORDER_STATUSES[h.status] || h.status, message: h.message || '' })),
+    };
+}
+function orderSummary(o) {
+    return { id: o.id, createdAt: o.createdAt, status: o.status, total: o.total, name: o.customer.name,
+             email: o.customer.email, region: o.regionName, items: o.items.reduce((s, i) => s + i.qty, 0),
+             test: !!o.test, tracking: !!(o.tracking && o.tracking.number) };
+}
+
+function orderLinesText(o) {
+    return o.items.map(i => `${i.qty} x ${i.name}  ${fmtGBP(i.price * i.qty)}`).join('\n')
+        + `\nShipping (${o.regionName}): ${fmtGBP(o.shipping)}\nTotal: ${fmtGBP(o.total)}`;
+}
+function orderAddressText(o) {
+    if (o.collection) return `Collection: ${o.regionName}`;
+    const a = o.address || {};
+    return [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).join('\n');
+}
+
 // ── Instagram (Instagram API with Instagram Login) ──
 const IG_API        = 'https://graph.instagram.com';
 const IG_CACHE_MINS = 30;     // fetch fresh posts from Instagram at most every 30 minutes
@@ -340,6 +452,129 @@ export async function onRequest(context) {
         return cache;
     }
 
+    // ── Shop helpers ──
+    const origin = url.origin;
+    const isStaging = env.SITE_ENV === 'staging';
+    const paymentsReady = () => !!(env.SUMUP_API_KEY && env.SUMUP_MERCHANT_CODE);
+
+    async function readShop() {
+        const raw = await env.QD_DATA.get('shop:config');
+        const s = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEFAULT_SHOP));
+        if (!Array.isArray(s.products)) s.products = [];
+        if (!Array.isArray(s.shipping)) s.shipping = [];
+        return s;
+    }
+    async function readOrder(id) {
+        if (!/^QD-[A-Z0-9]{6}$/.test(String(id || ''))) return null;
+        const raw = await env.QD_DATA.get('order:' + id);
+        return raw ? JSON.parse(raw) : null;
+    }
+    async function readOrderIndex() {
+        const raw = await env.QD_DATA.get('orders:index');
+        return raw ? JSON.parse(raw) : [];
+    }
+    async function saveOrder(o) {
+        o.updatedAt = new Date().toISOString();
+        await env.QD_DATA.put('order:' + o.id, JSON.stringify(o));
+        const idx = (await readOrderIndex()).filter(x => x.id !== o.id);
+        idx.unshift(orderSummary(o));
+        idx.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        await env.QD_DATA.put('orders:index', JSON.stringify(idx.slice(0, ORDERS_MAX)));
+    }
+    function trackLink(o) { return `${origin}/track.html?order=${o.id}&key=${o.key}`; }
+
+    // Order emails come from orders@ and replies go to the normal contact address
+    async function sendOrderEmails(o, kind, extra) {
+        const d = await readData();
+        const cfg = emailCfg(d);
+        const contactAddr = contactAddress(d);
+        const from = `Qur'an Detectives Orders <orders@${EMAIL_DOMAIN}>`;
+        const first = o.customer.name.split(/\s+/)[0].slice(0, 40);
+        const jobs = [];
+        let subject, body;
+        if (kind === 'paid') {
+            subject = `Order ${o.id} confirmed`;
+            body = `Assalamu alaikum ${first},\n\nThank you for your order! We've received your payment and will get it ready soon, insha'Allah.\n\nOrder number: ${o.id}\n\n${orderLinesText(o)}\n\n${o.collection ? "We'll email you when it's ready to collect." : 'Delivering to:\n' + orderAddressText(o)}\n\nTrack your order any time: ${trackLink(o)}`;
+            if (cfg.notifyTo) {
+                const alert = buildEmail(`New paid order ${o.id}${o.test ? ' (TEST payment)' : ''}\n\n${orderLinesText(o)}\n\nCustomer: ${o.customer.name} <${o.customer.email}>${o.customer.phone ? '\nPhone: ' + o.customer.phone : ''}\n\n${orderAddressText(o)}${o.customer.note ? '\n\nNote from customer: ' + o.customer.note : ''}\n\nOpen the staff dashboard: ${SITE}/admin.html`);
+                jobs.push(sendEmail(env, { from, to: [cfg.notifyTo], reply_to: o.customer.email,
+                    subject: `New order ${o.id} – ${fmtGBP(o.total)}`, text: alert.text, html: alert.html }));
+            }
+        } else {
+            const label = ORDER_STATUSES[o.status] || o.status;
+            subject = `Order ${o.id}: ${label}`;
+            let line = `Your order ${o.id} is now: ${label}.`;
+            if (o.status === 'shipped') line = `Good news, your order ${o.id} is on its way!`;
+            if (o.status === 'ready_to_collect') line = `Your order ${o.id} is ready to collect from ${o.regionName.replace(/\s*\(free\)/, '').replace(/^Collect from /, '')}.`;
+            if (o.status === 'delivered') line = `Your order ${o.id} has been delivered. We hope you enjoy it!`;
+            const t = o.tracking || {};
+            const trackTxt = t.number ? `\n\nTracking number: ${t.number}${t.carrier ? ' (' + t.carrier + ')' : ''}${t.url ? '\nTrack the parcel: ' + t.url : ''}` : '';
+            body = `Assalamu alaikum ${first},\n\n${line}${extra ? '\n\n' + extra : ''}${trackTxt}\n\nSee your order: ${trackLink(o)}`;
+        }
+        const msg = buildEmail(body, {
+            signature: { signOff: cfg.signOff, name: "The Qur'an Detectives Team", email: contactAddr },
+        });
+        jobs.push(sendEmail(env, { from, to: [o.customer.email], reply_to: contactAddr, subject, text: msg.text, html: msg.html }));
+        const rs = await Promise.allSettled(jobs);
+        rs.forEach(r => { if (r.status === 'rejected') console.error('Order email failed:', r.reason && r.reason.message); });
+    }
+
+    // Marks the order paid (once), takes the items off stock and sends the emails
+    async function markPaid(o, info) {
+        if (o.status !== 'awaiting_payment') return o;
+        o.status = 'paid';
+        o.paidAt = new Date().toISOString();
+        o.payment = { ...(o.payment || {}), ...info };
+        o.history.push({ at: o.paidAt, status: 'paid', message: 'Payment received' });
+        await saveOrder(o);
+        try {
+            const d = await readData();
+            let changed = false;
+            for (const line of o.items) {
+                const inv = line.sku && (d.inventory || []).find(p => p.sku === line.sku);
+                if (inv) { inv.qty = Math.max(0, Number(inv.qty || 0) - line.qty); changed = true; }
+            }
+            if (changed) await writeData(d);
+        } catch (e) { console.error('Stock update failed:', e.message); }
+        context.waitUntil(sendOrderEmails(o, 'paid'));
+        return o;
+    }
+
+    // Asks SumUp whether the order's latest checkout has been paid. Never trusts the browser.
+    async function settleOrder(o) {
+        if (o.status !== 'awaiting_payment' || !o.payment || !o.payment.checkoutId || !paymentsReady()) return o;
+        const c = await sumupFetch(env, '/checkouts/' + encodeURIComponent(o.payment.checkoutId));
+        o.payment.sumupStatus = c.status;
+        if (c.status === 'PAID') {
+            const tx = (c.transactions || []).find(t => t.status === 'SUCCESSFUL') || (c.transactions || [])[0] || {};
+            return markPaid(o, { sumupStatus: 'PAID', transactionCode: tx.transaction_code || '', transactionId: tx.id || '' });
+        }
+        await saveOrder(o);
+        return o;
+    }
+
+    // Starts a fresh SumUp checkout for an order (a failed card attempt needs a new one)
+    async function startPayment(o) {
+        o.payment = o.payment || { attempts: 0 };
+        o.payment.attempts = (o.payment.attempts || 0) + 1;
+        const c = await sumupFetch(env, '/checkouts', {
+            method: 'POST',
+            body: JSON.stringify({
+                checkout_reference: `${o.id}-${o.payment.attempts}`,
+                amount: o.total,
+                currency: o.currency,
+                merchant_code: env.SUMUP_MERCHANT_CODE,
+                description: `Qur'an Detectives order ${o.id}`,
+                return_url: `${origin}/api/shop/sumup-webhook`,
+            }),
+        });
+        o.payment.checkoutId = c.id;
+        o.payment.sumupStatus = c.status;
+        await env.QD_DATA.put('sumupchk:' + c.id, o.id, { expirationTtl: 60 * 60 * 24 * 30 });
+        await saveOrder(o);
+        return c.id;
+    }
+
     const isAdmin   = u => u && (u.role === 'admin' || u.role === 'builder');
     const isBuilder = u => u && u.role === 'builder';
 
@@ -347,7 +582,9 @@ export async function onRequest(context) {
     const isPublicGet = method === 'GET' && route === 'instagram';
     const isIgAddPost = method === 'POST' && route === 'instagram/posts';   // checks its own key or sign-in
     const PUBLIC_POST = ['login', 'google-login', 'member-login', 'member-google-login', 'contact', 'interest', 'email/inbound'];
-    const isPublic = route === 'health' || isPublicGet || isIgAddPost
+    const SHOP_PUBLIC_POST = ['shop/checkout', 'shop/pay', 'shop/confirm', 'shop/simulate-pay', 'shop/sumup-webhook', 'shop/track'];
+    const isShopPublic = (method === 'GET' && route === 'shop') || (method === 'POST' && SHOP_PUBLIC_POST.includes(route));
+    const isPublic = route === 'health' || isPublicGet || isIgAddPost || isShopPublic
         || (route === 'settings' && method === 'GET')
         || (method === 'POST' && PUBLIC_POST.includes(route));
 
@@ -819,6 +1056,185 @@ export async function onRequest(context) {
             if (!user) return json({ error: 'Invalid credentials' }, 401);
             const token = await createSession(user.id);
             return json({ ...safeUser(user), token, emailSenders: allowedSenders(d, user) });
+        }
+
+        // ── SHOP (public) ──────────────────────────────────
+
+        // GET /api/shop — products, shipping options and whether card payment is switched on
+        if (route === 'shop' && method === 'GET') {
+            const shop = await readShop();
+            return json({
+                products: shop.products.filter(p => p.active !== false).map(p => ({ id: p.id, name: p.name, price: money(p.price), image: p.image || '', description: p.description || '' })),
+                shipping: shop.shipping.filter(r => r.active !== false).map(r => ({ id: r.id, name: r.name, first: money(r.first), extra: money(r.extra), collection: !!r.collection })),
+                currency: SHOP_CURRENCY,
+                paymentsReady: paymentsReady(),
+                staging: isStaging,
+                simulate: isStaging && !paymentsReady(),
+                fallbackUrl: SHOP_FALLBACK,
+            });
+        }
+
+        // POST /api/shop/checkout — saves the order and starts a SumUp checkout for it
+        if (route === 'shop/checkout' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            if (!paymentsReady() && !isStaging) return json({ error: 'Card payment is not switched on yet. Please use our SumUp shop for now.', fallbackUrl: SHOP_FALLBACK }, 503);
+            const shop = await readShop();
+            let priced;
+            try { priced = priceBasket(shop, b.items, b.region); } catch (e) { return json({ error: e.message }, 400); }
+            const c = b.customer || {}, a = b.address || {};
+            const customer = { name: cleanStr(c.name, 100), email: cleanStr(c.email, 200).toLowerCase(), phone: cleanStr(c.phone, 40), note: cleanStr(c.note, 500) };
+            if (!customer.name) return json({ error: 'Please enter your name.' }, 400);
+            if (!EMAIL_RE.test(customer.email)) return json({ error: 'Please enter a valid email address.' }, 400);
+            const collection = !!priced.region.collection;
+            const address = collection ? null : {
+                line1: cleanStr(a.line1, 120), line2: cleanStr(a.line2, 120), city: cleanStr(a.city, 80),
+                county: cleanStr(a.county, 80), postcode: cleanStr(a.postcode, 20), country: priced.region.name,
+            };
+            if (address && (!address.line1 || !address.city || !address.postcode)) return json({ error: 'Please fill in your delivery address (first line, town/city and postcode).' }, 400);
+            const now = new Date().toISOString();
+            let id = newOrderId();
+            while (await env.QD_DATA.get('order:' + id)) id = newOrderId();
+            const o = {
+                id, key: newKey(), createdAt: now, status: 'awaiting_payment', currency: SHOP_CURRENCY,
+                items: priced.lines, subtotal: priced.subtotal, shipping: priced.shipping, total: priced.total,
+                region: priced.region.id, regionName: priced.region.name, collection,
+                customer, address, tracking: null, staffNotes: '', test: isStaging,
+                payment: { attempts: 0 },
+                history: [{ at: now, status: 'awaiting_payment', message: 'Order placed', public: false }],
+            };
+            await saveOrder(o);
+            if (!paymentsReady()) return json({ orderId: o.id, key: o.key, total: o.total, simulate: true });
+            try {
+                const checkoutId = await startPayment(o);
+                return json({ orderId: o.id, key: o.key, total: o.total, checkoutId });
+            } catch (e) {
+                return json({ error: 'We could not start the card payment: ' + e.message, orderId: o.id, fallbackUrl: SHOP_FALLBACK }, 502);
+            }
+        }
+
+        // POST /api/shop/pay — a new card attempt for an unpaid order
+        if (route === 'shop/pay' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            const o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            if (o.status !== 'awaiting_payment') return json({ error: 'This order has already been paid.', order: publicOrder(o) }, 409);
+            if (!paymentsReady()) return json({ error: 'Card payment is not switched on yet.' }, 503);
+            await settleOrder(o);
+            if (o.status !== 'awaiting_payment') return json({ paid: true, order: publicOrder(o) });
+            return json({ checkoutId: await startPayment(o), total: o.total });
+        }
+
+        // POST /api/shop/confirm — called after the card widget finishes; checks with SumUp
+        if (route === 'shop/confirm' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            let o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            try { o = await settleOrder(o); } catch (e) { return json({ error: 'Could not check the payment: ' + e.message }, 502); }
+            return json({ paid: o.status !== 'awaiting_payment', sumupStatus: o.payment && o.payment.sumupStatus, order: publicOrder(o) });
+        }
+
+        // POST /api/shop/simulate-pay — staging only, before SumUp keys are added: pretend the card was paid
+        if (route === 'shop/simulate-pay' && method === 'POST') {
+            if (!isStaging || paymentsReady()) return json({ error: 'Not available.' }, 404);
+            const b = await request.json().catch(() => ({}));
+            let o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            o = await markPaid(o, { simulated: true });
+            return json({ paid: true, order: publicOrder(o) });
+        }
+
+        // POST /api/shop/sumup-webhook — SumUp says a checkout changed; we re-check it ourselves
+        if (route === 'shop/sumup-webhook' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            if (b.event_type === 'CHECKOUT_STATUS_CHANGED' && b.id) {
+                const orderId = await env.QD_DATA.get('sumupchk:' + String(b.id).slice(0, 80));
+                const o = orderId && await readOrder(orderId);
+                if (o && o.payment && o.payment.checkoutId === b.id) {
+                    try { await settleOrder(o); } catch (e) { console.error('Webhook check failed:', e.message); return new Response('retry', { status: 500 }); }
+                }
+            }
+            return new Response(null, { status: 204 });
+        }
+
+        // POST /api/shop/track — customer looks up an order by number + email (or the key from their email link)
+        if (route === 'shop/track' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            const id = 'QD-' + cleanStr(b.orderId, 20).toUpperCase().replace(/\s+/g, '').replace(/^QD-?/, '');
+            let o = await readOrder(id);
+            const ok = o && ((b.key && safeEqual(o.key, b.key)) || (b.email && o.customer.email === cleanStr(b.email, 200).toLowerCase()));
+            if (!ok) return json({ error: "We couldn't find an order with that number and email. Please check them and try again." }, 404);
+            if (o.status === 'awaiting_payment') { try { o = await settleOrder(o); } catch (e) { /* show what we have */ } }
+            return json({ order: publicOrder(o), key: o.key });
+        }
+
+        // ── ORDERS (staff) ─────────────────────────────────
+
+        // GET /api/orders — summary list, newest first
+        if (route === 'orders' && method === 'GET') {
+            return json({ orders: await readOrderIndex(), statuses: ORDER_STATUSES, paymentsReady: paymentsReady(), staging: isStaging });
+        }
+
+        // GET /api/orders/:id — the full order
+        if (route.startsWith('orders/') && method === 'GET') {
+            let o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (o.status === 'awaiting_payment' && url.searchParams.get('check') === '1') { try { o = await settleOrder(o); } catch (e) { /* ignore */ } }
+            return json({ ...o, trackUrl: trackLink(o) });
+        }
+
+        // PUT /api/orders/:id — change status, tracking, notes; optionally email the customer
+        if (route.startsWith('orders/') && method === 'PUT') {
+            const o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            const b = await request.json().catch(() => ({}));
+            const now = new Date().toISOString();
+            if (b.tracking !== undefined) {
+                const t = b.tracking || {};
+                o.tracking = (t.number || t.url) ? { carrier: cleanStr(t.carrier, 60), number: cleanStr(t.number, 80), url: /^https:\/\//i.test(String(t.url || '')) ? cleanStr(t.url, 400) : '' } : null;
+            }
+            if (b.staffNotes !== undefined) o.staffNotes = cleanStr(b.staffNotes, 4000);
+            let statusChanged = false;
+            if (b.status && b.status !== o.status) {
+                if (!ORDER_STATUSES[b.status]) return json({ error: 'Unknown status.' }, 400);
+                o.status = b.status; statusChanged = true;
+                o.history.push({ at: now, status: o.status, message: cleanStr(b.message, 500), by: me.name });
+            }
+            await saveOrder(o);
+            let emailed = false;
+            if (statusChanged && b.notifyCustomer && o.status !== 'awaiting_payment') {
+                try { await sendOrderEmails(o, 'status', cleanStr(b.message, 500)); emailed = true; } catch (e) { /* logged */ }
+            }
+            return json({ ...o, trackUrl: trackLink(o), emailed });
+        }
+
+        // DELETE /api/orders/:id — only unpaid (abandoned) orders, and only admins
+        if (route.startsWith('orders/') && method === 'DELETE') {
+            if (!isAdmin(me)) return json({ error: 'Admin access required.' }, 403);
+            const o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (o.status !== 'awaiting_payment') return json({ error: 'Only unpaid orders can be deleted. Cancel it instead.' }, 400);
+            await env.QD_DATA.delete('order:' + o.id);
+            await env.QD_DATA.put('orders:index', JSON.stringify((await readOrderIndex()).filter(x => x.id !== o.id)));
+            return json({ ok: true });
+        }
+
+        // GET / PUT /api/shop/config — products, prices and shipping rates
+        if (route === 'shop/config' && method === 'GET') return json(await readShop());
+        if (route === 'shop/config' && method === 'PUT') {
+            if (!isAdmin(me)) return json({ error: 'Admin access required.' }, 403);
+            const b = await request.json().catch(() => ({}));
+            const slug = v => cleanStr(v, 40).replace(/[^A-Za-z0-9_-]/g, '-');
+            const products = (Array.isArray(b.products) ? b.products : []).map(p => ({
+                id: slug(p.id || p.name), name: cleanStr(p.name, 120), price: money(p.price), image: cleanStr(p.image, 300),
+                description: cleanStr(p.description, 500), sku: cleanStr(p.sku, 40), active: p.active !== false,
+            })).filter(p => p.id && p.name && p.price >= 0);
+            const shipping = (Array.isArray(b.shipping) ? b.shipping : []).map(r => ({
+                id: slug(r.id || r.name), name: cleanStr(r.name, 80), first: money(r.first || 0), extra: money(r.extra || 0),
+                collection: !!r.collection, active: r.active !== false,
+            })).filter(r => r.id && r.name);
+            if (!products.length || !shipping.length) return json({ error: 'You need at least one product and one shipping option.' }, 400);
+            await env.QD_DATA.put('shop:config', JSON.stringify({ products, shipping }));
+            return json({ products, shipping });
         }
 
         // GET /api/inventory
