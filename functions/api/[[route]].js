@@ -192,12 +192,14 @@ const ORDER_STATUSES = {
 // automatically from the courier: 17TRACK covers Royal Mail, Parcelforce, Evri, DPD, DHL, UPS, FedEx,
 // USPS, Canada Post, Australia Post, Tanzania Posts and many more with one key.
 const COURIER_STAGES = {
+    label_created:    'Label created, waiting for the courier to collect',
     with_courier:     'With the courier',
     in_transit:       'In transit',
     at_hub:           'At a sorting hub',
     customs:          'In customs',
     at_local_office:  'At the local delivery office',
     out_for_delivery: 'Out for delivery',
+    ready_for_pickup: 'Ready to collect from a pickup point',
     attempted:        'Delivery attempted',
     exception:        'Delayed – the courier has a problem with it',
     delivered:        'Delivered',
@@ -228,14 +230,16 @@ function stageFrom17(status, subStatus, text) {
     switch (status) {
         case 'Delivered':          return 'delivered';
         case 'OutForDelivery':     return 'out_for_delivery';
-        case 'AvailableForPickup': return 'at_local_office';
+        case 'AvailableForPickup': return 'ready_for_pickup';
         case 'DeliveryFailure':    return 'attempted';
         case 'Exception':
         case 'Expired':            return 'exception';
-        case 'InfoReceived':       return 'with_courier';
+        case 'InfoReceived':       return 'label_created';
         case 'InTransit':
             if (/custom/.test(t)) return 'customs';
-            if (/delivery office|local depot|delivery depot|post office|delivery unit/.test(t)) return 'at_local_office';
+            if (/sender/.test(t)) return /collected|picked up|received/.test(t) ? 'with_courier' : 'at_hub';
+            if (/delivery office|local depot|delivery depot|delivery unit/.test(t)) return 'at_local_office';
+            if (/out for delivery|will be delivered[^.]*today|with your driver|on (its|it's) way to you/.test(t)) return 'out_for_delivery';
             if (/hub|sort|mail centre|mail center|facility|processing|depot|warehouse/.test(t)) return 'at_hub';
             if (subStatus === 'InTransit_PickedUp' || /collected|picked up|accepted|received/.test(t)) return 'with_courier';
             return 'in_transit';
