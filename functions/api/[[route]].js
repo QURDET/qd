@@ -712,8 +712,9 @@ export async function onRequest(context) {
     const isPublicGet = method === 'GET' && route === 'instagram';
     const isIgAddPost = method === 'POST' && route === 'instagram/posts';   // checks its own key or sign-in
     const PUBLIC_POST = ['login', 'google-login', 'member-login', 'member-google-login', 'contact', 'interest', 'email/inbound'];
+    const SHOP_PUBLIC_GET = ['shop', 'shop/tracking-test'];
     const SHOP_PUBLIC_POST = ['shop/checkout', 'shop/pay', 'shop/confirm', 'shop/simulate-pay', 'shop/sumup-webhook', 'shop/track'];
-    const isShopPublic = (method === 'GET' && route === 'shop') || (method === 'POST' && SHOP_PUBLIC_POST.includes(route));
+    const isShopPublic = (method === 'GET' && SHOP_PUBLIC_GET.includes(route)) || (method === 'POST' && SHOP_PUBLIC_POST.includes(route));
     const isPublic = route === 'health' || isPublicGet || isIgAddPost || isShopPublic
         || (route === 'settings' && method === 'GET')
         || (method === 'POST' && PUBLIC_POST.includes(route));
@@ -1134,7 +1135,28 @@ export async function onRequest(context) {
             return json({ ok: true });
         }
         // GET /api/health
-        if (route === 'health' && method === 'GET') return json({ ok: true, env: env.SITE_ENV || 'production' });
+        if (route === 'health' && method === 'GET') return json({ ok: true, env: env.SITE_ENV || 'production', cardPayments: paymentsReady(), courierTracking: autoTracking() });
+
+        // GET /api/shop/tracking-test?number=... — staging only: shows what 17TRACK returns for a
+        // tracking number and which courier stages we'd show, without touching any order
+        if (route === 'shop/tracking-test' && method === 'GET') {
+            if (!isStaging) return json({ error: 'Not found' }, 404);
+            if (!autoTracking()) return json({ error: 'TRACK17_API_KEY is not set on this site.' }, 400);
+            const number = cleanStr(url.searchParams.get('number'), 40).toUpperCase();
+            if (!number) return json({ error: 'Add ?number=' }, 400);
+            let registered;
+            try { registered = await track17(env, '/register', [{ number }]); } catch (e) { registered = { error: e.message }; }
+            const data = await track17(env, '/gettrackinfo', [{ number }]);
+            const acc = data.accepted && data.accepted[0];
+            const info = acc && acc.track_info;
+            const events = info ? ((info.tracking && info.tracking.providers) || []).flatMap(p => (p.events || []).map(e => ({ ...e, provider: p.provider && p.provider.name }))) : [];
+            return json({
+                number, carrier: acc && acc.carrier, registered, rejected: data.rejected,
+                latest: info && info.latest_status,
+                stageNow: info ? stageFrom17((info.latest_status || {}).status, (info.latest_status || {}).sub_status, events[0] && events[0].description) : '',
+                events: events.map(e => ({ time: e.time_utc || e.time_iso, stage17: e.stage, sub: e.sub_status, text: e.description, location: e.location, provider: e.provider })),
+            });
+        }
 
         // GET /api/settings
         if (route === 'settings' && method === 'GET') return json((await readData()).settings || {});
