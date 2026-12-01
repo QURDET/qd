@@ -894,6 +894,7 @@
                         <div style="display:flex;gap:8px;flex-wrap:wrap">
                             <button class="btn btn-outline btn-sm" onclick="loadOrders()">↻ Refresh</button>
                             <button class="btn btn-outline btn-sm" id="btn-shop-settings" onclick="openShopSettings()">⚙️ Prices &amp; shipping</button>
+                            <button class="btn btn-outline btn-sm" id="btn-test-order" onclick="location.href='basket.html?add=shia-deal'" title="Opens the basket in this tab. As an admin you can mark the order paid without a card.">🧪 Place a test order</button>
                         </div>
                     </div>
                     <div id="orders-notice"></div>
@@ -1449,6 +1450,7 @@ function showPanel() {
     document.getElementById('nav-members').style.display      = isAdmin   ? 'flex'  : 'none';
     document.getElementById('btn-add-member').style.display   = isAdmin   ? ''      : 'none';
     document.getElementById('btn-shop-settings').style.display = isAdmin  ? ''      : 'none';
+    document.getElementById('btn-test-order').style.display    = isAdmin  ? ''      : 'none';
     api('/api/orders').then(r => r.ok ? r.json() : null).then(d => { if (d) { _orders = d.orders || []; _orderStatuses = d.statuses || {}; updateOrdersBadge(); } }).catch(() => {});
     document.getElementById('btn-add-reg-member').style.display = isAdmin ? ''      : 'none';
     const canEmail = isBuilder || (currentUser.emailSenders || []).length > 0;
@@ -2023,7 +2025,7 @@ async function renderEmailTab() {
 // ─────────────────────────────────────────────
 // ORDERS (paid on the website through SumUp)
 // ─────────────────────────────────────────────
-let _orders = [], _orderStatuses = {}, _orderFilter = 'todo', _orderInfo = {};
+let _orders = [], _orderStatuses = {}, _orderFilter = 'todo', _orderInfo = {}, _courierStages = {};
 const ORDER_TODO = ['paid', 'processing', 'packed', 'ready_to_collect'];
 const ORDER_DONE = ['shipped', 'delivered', 'collected', 'cancelled', 'refunded'];
 const ORDER_BADGE = { awaiting_payment: 'unpaid', paid: 'paid', processing: 'processing', packed: 'processing', ready_to_collect: 'shipped',
@@ -2040,7 +2042,7 @@ async function loadOrders() {
         const r = await api('/api/orders');
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || 'Could not load orders.');
-        _orders = data.orders || []; _orderStatuses = data.statuses || {}; _orderInfo = data;
+        _orders = data.orders || []; _orderStatuses = data.statuses || {}; _courierStages = data.courierStages || {}; _orderInfo = data;
     } catch (e) {
         document.getElementById('orders-body').innerHTML = `<tr><td colspan="8" style="color:#C0392B;padding:20px">${escHtml(e.message)}</td></tr>`;
         return;
@@ -2144,6 +2146,7 @@ async function openOrder(id, check) {
         </div>
         <div class="form-group"><label>Message to the customer <span style="font-weight:400;font-size:0.75rem">(optional, shown on their tracking page)</span></label><input id="om-message" maxlength="500"></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:0.85rem;margin-bottom:14px"><input type="checkbox" id="om-notify" checked> Email the customer when the status changes</label>
+        ${courierSection(o)}
         <div class="form-group"><label>Staff notes <span style="font-weight:400;font-size:0.75rem">(only staff see these)</span></label><textarea id="om-notes" rows="2">${escHtml(o.staffNotes || '')}</textarea></div>`}
         <div class="order-box" style="margin-top:4px">
             <h4>History</h4>
@@ -2154,6 +2157,49 @@ async function openOrder(id, check) {
             <button class="btn btn-outline" onclick="closeModal('order-modal')">Close</button>
             ${isViewer ? '' : `<button class="btn btn-purple" onclick="saveOrder('${escHtml(o.id)}', '${escHtml(o.status)}')">Save</button>`}
         </div>`;
+}
+
+// Courier progress (after the order is shipped)
+function courierSection(o) {
+    const t = o.tracking || {};
+    const events = (t.events || []).slice().reverse();
+    if (!['shipped', 'delivered'].includes(o.status)) {
+        return `<div class="order-box" style="margin-bottom:14px;font-size:0.82rem;color:#9B7B6E">Courier progress (with the courier, at hub, local delivery office, out for delivery…) appears here once the order is marked Shipped.</div>`;
+    }
+    const stageOpts = Object.keys(_courierStages).map(k => `<option value="${k}" ${k === t.stage ? 'selected' : ''}>${escHtml(_courierStages[k])}</option>`).join('');
+    return `<div class="order-box" style="margin-bottom:14px">
+        <h4>Courier progress</h4>
+        <div style="margin-bottom:8px">Now: <strong>${escHtml(_courierStages[t.stage] || 'No courier updates yet')}</strong></div>
+        ${o.autoTracking
+            ? `<div style="margin-bottom:8px;font-size:0.8rem">Updates come in automatically from the courier${t.checkedAt ? ' (last checked ' + fmtDate(t.checkedAt) + ')' : ''}. ${t.autoError ? '<span style="color:#C0392B">' + escHtml(t.autoError) + '</span>' : ''}
+                <button class="btn btn-outline btn-sm" onclick="refreshCourier('${escHtml(o.id)}')">🔄 Check courier now</button></div>`
+            : `<div style="margin-bottom:8px;font-size:0.78rem;color:#9B7B6E">Automatic courier updates aren't switched on yet, so add updates by hand below.</div>`}
+        ${events.length ? `<ul class="order-history" style="margin-bottom:10px">${events.map(e => `<li>${fmtDate(e.at)}: <strong>${escHtml(_courierStages[e.stage] || e.stage)}</strong>${e.location ? ', ' + escHtml(e.location) : ''}${e.message ? ' – ' + escHtml(e.message) : ''} <span style="opacity:.7">(${e.source === 'courier' ? 'courier' : escHtml(e.by || 'staff')})</span></li>`).join('')}</ul>` : ''}
+        <div class="two-col">
+            <div class="form-group" style="margin-bottom:8px"><label>Add an update</label><select id="cu-stage">${stageOpts}</select></div>
+            <div class="form-group" style="margin-bottom:8px"><label>Where <span style="font-weight:400;font-size:0.75rem">(optional)</span></label><input id="cu-location" placeholder="e.g. Heathrow hub"></div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <label style="display:flex;gap:6px;align-items:center;font-size:0.82rem"><input type="checkbox" id="cu-notify"> Email the customer</label>
+            <button class="btn btn-purple btn-sm" onclick="addCourierUpdate('${escHtml(o.id)}')">Add update</button>
+        </div>
+    </div>`;
+}
+async function addCourierUpdate(id) {
+    const payload = { courierUpdate: { stage: document.getElementById('cu-stage').value, location: document.getElementById('cu-location').value, notify: document.getElementById('cu-notify').checked } };
+    const r = await api('/api/orders/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(payload) });
+    const o = await r.json().catch(() => ({}));
+    if (!r.ok) return qdMessage('Could not add the update', escHtml(o.error || 'Please try again.'));
+    await loadOrders();
+    openOrder(id);
+}
+async function refreshCourier(id) {
+    const r = await api('/api/orders/' + encodeURIComponent(id) + '/refresh-tracking', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return qdMessage('Could not check the courier', escHtml(d.error || 'Please try again.'));
+    await loadOrders();
+    await openOrder(id);
+    if (!d.changed) qdMessage('No new updates', escHtml(d.note || 'The courier has nothing new yet.'), 'ℹ️');
 }
 
 async function saveOrder(id, oldStatus) {

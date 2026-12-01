@@ -70,7 +70,7 @@
             <p class="pay-summary" id="paySummary"></p>
             <div id="sumup-card"></div>
             <div id="simulateBox" class="banner banner-test" hidden>
-                <p><strong>Staging test:</strong> card payments aren't connected yet, so no real card form shows here. Press the button to pretend the payment went through and test the rest (order emails, tracking, staff Orders tab).</p>
+                <p id="simulateText"><strong>Staging test:</strong> card payments aren't connected yet, so no real card form shows here. Press the button to pretend the payment went through and test the rest (order emails, tracking, staff Orders tab).</p>
                 <button class="btn-primary" id="simulateBtn">Simulate a successful payment</button>
             </div>
             <p class="form-error" id="payError" hidden></p>
@@ -104,6 +104,28 @@
     var SHOP = null;          // products, shipping, settings from /api/shop
     var ORDER = null;         // { orderId, key, total } once the order is saved
     var card = null;          // the mounted SumUp widget
+    var ADMIN = null;         // { name, token } when a signed-in admin is placing a test order
+
+    // Staff sign-in from admin.html (same browser tab). Only admins get the test-payment button,
+    // and the server checks the sign-in again before allowing it.
+    function staffToken() {
+        try { var s = JSON.parse(sessionStorage.getItem('qd_sess') || 'null'); return s && s.token ? s.token : ''; } catch (e) { return ''; }
+    }
+    function apiHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        if (ADMIN) h['Authorization'] = 'Bearer ' + ADMIN.token;
+        return h;
+    }
+    async function checkAdmin() {
+        var t = staffToken();
+        if (!t) return;
+        try {
+            var r = await fetch('/api/me', { headers: { 'Authorization': 'Bearer ' + t } });
+            if (!r.ok) return;
+            var u = await r.json();
+            if (u.role === 'admin' || u.role === 'builder') ADMIN = { name: u.name, token: t };
+        } catch (e) {}
+    }
     var $ = function (id) { return document.getElementById(id); };
     var gbp = function (n) { return '£' + Number(n).toFixed(2); };
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -178,7 +200,7 @@
 
         $('continueBtn').disabled = true; $('continueBtn').textContent = 'Please wait…';
         try {
-            var res = await fetch('/api/shop/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            var res = await fetch('/api/shop/checkout', { method: 'POST', headers: apiHeaders(), body: JSON.stringify(body) });
             var data = await res.json().catch(function () { return {}; });
             if (!res.ok) { showError($('formError'), data.error || 'Something went wrong. Please try again.'); if (data.fallbackUrl) $('fallback').hidden = false; return; }
             ORDER = { orderId: data.orderId, key: data.key, total: data.total, email: body.customer.email.trim() };
@@ -195,8 +217,11 @@
         $('paySummary').innerHTML = 'Order <strong>' + esc(ORDER.orderId) + '</strong> · Total to pay <strong>' + gbp(ORDER.total) + '</strong>';
         showError($('payError'), ''); $('retryBtn').hidden = true;
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        if (data.simulate) { $('simulateBox').hidden = false; return; }
-        mountCard(data.checkoutId);
+        if (data.simulate) {
+            $('simulateBox').hidden = false;
+            if (ADMIN) $('simulateText').innerHTML = '<strong>Admin test order (' + esc(ADMIN.name) + '):</strong> only signed-in admins see this. Press the button to mark this order as paid without charging a card. It\'s tagged TEST, emails say [TEST], and stock isn\'t changed.' + (data.checkoutId ? ' Or pay for real with the card form above.' : '');
+        }
+        if (data.checkoutId) mountCard(data.checkoutId);
     }
 
     // Loads SumUp's card form script once, then shows the card form for this checkout
@@ -255,7 +280,7 @@
 
     async function simulate() {
         $('simulateBtn').disabled = true;
-        var res = await fetch('/api/shop/simulate-pay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ORDER.orderId, key: ORDER.key }) });
+        var res = await fetch('/api/shop/simulate-pay', { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ orderId: ORDER.orderId, key: ORDER.key }) });
         var data = await res.json().catch(function () { return {}; });
         $('simulateBtn').disabled = false;
         if (data.paid) finished(); else showError($('payError'), data.error || 'Could not simulate the payment.');
@@ -289,13 +314,18 @@
             return;
         }
         $('fallbackLink').href = SHOP.fallbackUrl;
+        await checkAdmin();
+        if (ADMIN) {
+            $('stagingBanner').hidden = false;
+            $('stagingBanner').innerHTML = '<strong>Signed in as admin (' + esc(ADMIN.name) + ').</strong> You can place a test order here and mark it paid without a card.';
+        }
         if (SHOP.staging) {
             $('stagingBanner').hidden = false;
-            $('stagingBanner').innerHTML = SHOP.paymentsReady
+            $('stagingBanner').innerHTML = (ADMIN ? $('stagingBanner').innerHTML + '<br>' : '') + (SHOP.paymentsReady
                 ? '<strong>Staging site.</strong> Payments here use SumUp\'s test mode. Use test card <code>4200 0000 0000 0091</code>, any future expiry date and any 3-digit code.'
-                : '<strong>Staging site.</strong> SumUp isn\'t connected yet, so you can simulate a payment instead.';
+                : '<strong>Staging site.</strong> SumUp isn\'t connected yet, so you can simulate a payment instead.');
         }
-        if (!SHOP.paymentsReady && !SHOP.staging) {
+        if (!SHOP.paymentsReady && !SHOP.staging && !ADMIN) {
             // Live site before SumUp keys are added: send people to the SumUp shop
             $('fallback').hidden = false;
             $('continueBtn').disabled = true;

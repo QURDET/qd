@@ -68,6 +68,23 @@
         }).join('') + '</div>';
 
         var t = o.tracking;
+        // Courier progress once it's shipped: with courier -> hub -> local office -> out for delivery -> delivered
+        var COURIER_STEPS = [['with_courier', 'With courier'], ['at_hub', 'At hub'], ['at_local_office', 'Local office'], ['out_for_delivery', 'Out for delivery'], ['delivered', 'Delivered']];
+        var courier = '';
+        if (!o.collection && t && (o.status === 'shipped' || o.status === 'delivered')) {
+            var order = { with_courier: 0, in_transit: 0, at_hub: 1, customs: 1, at_local_office: 2, attempted: 3, out_for_delivery: 3, delivered: 4, exception: -1 };
+            var furthest = 0;
+            (t.events || []).forEach(function (e) { if (order[e.stage] > furthest) furthest = order[e.stage]; });
+            if (o.status === 'delivered') furthest = 4;
+            courier = '<div class="courier-box"><div class="courier-now">' +
+                (t.stageLabel ? esc(t.stageLabel) : 'Your parcel is with the courier') + '</div>' +
+                '<div class="steps steps-small">' + COURIER_STEPS.map(function (s, i) {
+                    return '<div class="step' + (i <= furthest ? ' done-step' : '') + '"><div class="dot">' + (i <= furthest ? '✓' : '') + '</div>' + s[1] + '</div>';
+                }).join('') + '</div>' +
+                ((t.events || []).length ? '<ul class="history">' + t.events.slice().reverse().map(function (e) {
+                    return '<li><div><strong>' + esc(e.label) + '</strong>' + (e.location ? ', ' + esc(e.location) : '') + '</div>' + (e.message ? '<div class="small">' + esc(e.message) + '</div>' : '') + '<div class="when">' + when(e.at) + '</div></li>';
+                }).join('') + '</ul>' : '') + '</div>';
+        }
         var tracking = t && (t.number || t.url) ? '<h2>Parcel tracking</h2><dl class="kv">' +
             (t.carrier ? '<dt>Courier</dt><dd>' + esc(t.carrier) + '</dd>' : '') +
             (t.number ? '<dt>Tracking number</dt><dd><strong>' + esc(t.number) + '</strong></dd>' : '') + '</dl>' +
@@ -82,7 +99,7 @@
 
         $('orderPanel').innerHTML =
             '<h1>Order ' + esc(o.id) + '</h1>' +
-            '<p>Status: <span class="status-pill">' + esc(o.statusLabel) + '</span></p>' + note + bar + tracking +
+            '<p>Status: <span class="status-pill">' + esc(o.statusLabel) + '</span></p>' + note + bar + courier + tracking +
             '<h2 style="margin-top:22px">Your order</h2>' +
             '<div class="totals">' + o.items.map(function (i) { return '<div><span>' + i.qty + ' × ' + esc(i.name) + '</span><span>' + gbp(i.price * i.qty) + '</span></div>'; }).join('') +
             '<div><span>' + (o.collection ? 'Collection' : 'Shipping') + ' (' + esc(o.region) + ')</span><span>' + (o.shipping ? gbp(o.shipping) : 'Free') + '</span></div>' +

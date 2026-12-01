@@ -187,6 +187,56 @@ const ORDER_STATUSES = {
     refunded:         'Refunded',
 };
 
+// ── Courier progress after an order is shipped ──
+// Staff can set these by hand. With a 17TRACK API key (secret TRACK17_API_KEY) they also update
+// automatically from the courier: 17TRACK covers Royal Mail, Parcelforce, Evri, DPD, DHL, UPS, FedEx,
+// USPS, Canada Post, Australia Post, Tanzania Posts and many more with one key.
+const COURIER_STAGES = {
+    with_courier:     'With the courier',
+    in_transit:       'In transit',
+    at_hub:           'At a sorting hub',
+    customs:          'In customs',
+    at_local_office:  'At the local delivery office',
+    out_for_delivery: 'Out for delivery',
+    attempted:        'Delivery attempted',
+    exception:        'Delayed – the courier has a problem with it',
+    delivered:        'Delivered',
+};
+const TRACK17_API = 'https://api.17track.net/track/v2.2';
+const TRACK_REFRESH_MINS = 30;
+
+// Works out our stage from a 17TRACK status and the latest event's wording
+function stageFrom17(status, subStatus, text) {
+    const t = String(text || '').toLowerCase();
+    switch (status) {
+        case 'Delivered':          return 'delivered';
+        case 'OutForDelivery':     return 'out_for_delivery';
+        case 'AvailableForPickup': return 'at_local_office';
+        case 'DeliveryFailure':    return 'attempted';
+        case 'Exception':
+        case 'Expired':            return 'exception';
+        case 'InfoReceived':       return 'with_courier';
+        case 'InTransit':
+            if (/custom/.test(t)) return 'customs';
+            if (/delivery office|local depot|delivery depot|post office|delivery unit/.test(t)) return 'at_local_office';
+            if (/hub|sort|mail centre|mail center|facility|processing|depot|warehouse/.test(t)) return 'at_hub';
+            if (subStatus === 'InTransit_PickedUp' || /collected|picked up|accepted|received/.test(t)) return 'with_courier';
+            return 'in_transit';
+        default: return '';
+    }
+}
+
+async function track17(env, path, body) {
+    const r = await fetch(TRACK17_API + path, {
+        method: 'POST',
+        headers: { '17token': env.TRACK17_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || (data.code !== undefined && data.code !== 0)) throw new Error((data.data && data.data.errors && data.data.errors[0] && data.data.errors[0].message) || data.message || ('17TRACK error ' + r.status));
+    return data.data || {};
+}
+
 const money = n => Math.round(Number(n) * 100) / 100;
 const fmtGBP = n => '£' + money(n).toFixed(2);
 
@@ -241,7 +291,11 @@ function publicOrder(o) {
         subtotal: o.subtotal, shipping: o.shipping, total: o.total, currency: o.currency,
         region: o.regionName, collection: !!o.collection,
         name: o.customer.name, city: o.address && o.address.city, country: o.address && o.address.country,
-        tracking: o.tracking || null,
+        tracking: o.tracking ? {
+            carrier: o.tracking.carrier || '', number: o.tracking.number || '', url: o.tracking.url || '',
+            stage: o.tracking.stage || '', stageLabel: COURIER_STAGES[o.tracking.stage] || '',
+            events: (o.tracking.events || []).map(e => ({ at: e.at, stage: e.stage, label: COURIER_STAGES[e.stage] || e.stage, location: e.location || '', message: e.message || '' })),
+        } : null,
         history: (o.history || []).filter(h => h.public !== false).map(h => ({ at: h.at, status: h.status, label: ORDER_STATUSES[h.status] || h.status, message: h.message || '' })),
     };
 }
@@ -481,6 +535,11 @@ export async function onRequest(context) {
         idx.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
         await env.QD_DATA.put('orders:index', JSON.stringify(idx.slice(0, ORDERS_MAX)));
     }
+    // Is a signed-in admin making this request? (used on public shop routes for test orders)
+    async function requestAdmin() {
+        const u = await sessionUser(await readData());
+        return (u && (u.role === 'admin' || u.role === 'builder')) ? u : null;
+    }
     function trackLink(o) { return `${origin}/track.html?order=${o.id}&key=${o.key}`; }
 
     // Order emails come from orders@ and replies go to the normal contact address
@@ -498,7 +557,7 @@ export async function onRequest(context) {
             if (cfg.notifyTo) {
                 const alert = buildEmail(`New paid order ${o.id}${o.test ? ' (TEST payment)' : ''}\n\n${orderLinesText(o)}\n\nCustomer: ${o.customer.name} <${o.customer.email}>${o.customer.phone ? '\nPhone: ' + o.customer.phone : ''}\n\n${orderAddressText(o)}${o.customer.note ? '\n\nNote from customer: ' + o.customer.note : ''}\n\nOpen the staff dashboard: ${SITE}/admin.html`);
                 jobs.push(sendEmail(env, { from, to: [cfg.notifyTo], reply_to: o.customer.email,
-                    subject: `New order ${o.id} – ${fmtGBP(o.total)}`, text: alert.text, html: alert.html }));
+                    subject: `${o.test && !isStaging ? '[TEST] ' : ''}New order ${o.id} – ${fmtGBP(o.total)}`, text: alert.text, html: alert.html }));
             }
         } else {
             const label = ORDER_STATUSES[o.status] || o.status;
@@ -507,6 +566,11 @@ export async function onRequest(context) {
             if (o.status === 'shipped') line = `Good news, your order ${o.id} is on its way!`;
             if (o.status === 'ready_to_collect') line = `Your order ${o.id} is ready to collect from ${o.regionName.replace(/\s*\(free\)/, '').replace(/^Collect from /, '')}.`;
             if (o.status === 'delivered') line = `Your order ${o.id} has been delivered. We hope you enjoy it!`;
+            if (kind === 'courier' && o.tracking && o.tracking.stage) {
+                subject = `Order ${o.id}: ${COURIER_STAGES[o.tracking.stage]}`;
+                line = `An update on your order ${o.id}: ${COURIER_STAGES[o.tracking.stage].toLowerCase()}.`;
+                if (o.tracking.stage === 'out_for_delivery') line = `Your order ${o.id} is out for delivery today!`;
+            }
             const t = o.tracking || {};
             const trackTxt = t.number ? `\n\nTracking number: ${t.number}${t.carrier ? ' (' + t.carrier + ')' : ''}${t.url ? '\nTrack the parcel: ' + t.url : ''}` : '';
             body = `Assalamu alaikum ${first},\n\n${line}${extra ? '\n\n' + extra : ''}${trackTxt}\n\nSee your order: ${trackLink(o)}`;
@@ -514,6 +578,7 @@ export async function onRequest(context) {
         const msg = buildEmail(body, {
             signature: { signOff: cfg.signOff, name: "The Qur'an Detectives Team", email: contactAddr },
         });
+        if (o.test && !isStaging) subject = '[TEST] ' + subject;
         jobs.push(sendEmail(env, { from, to: [o.customer.email], reply_to: contactAddr, subject, text: msg.text, html: msg.html }));
         const rs = await Promise.allSettled(jobs);
         rs.forEach(r => { if (r.status === 'rejected') console.error('Order email failed:', r.reason && r.reason.message); });
@@ -527,7 +592,7 @@ export async function onRequest(context) {
         o.payment = { ...(o.payment || {}), ...info };
         o.history.push({ at: o.paidAt, status: 'paid', message: 'Payment received' });
         await saveOrder(o);
-        try {
+        if (!info.simulated) try {
             const d = await readData();
             let changed = false;
             for (const line of o.items) {
@@ -573,6 +638,71 @@ export async function onRequest(context) {
         await env.QD_DATA.put('sumupchk:' + c.id, o.id, { expirationTtl: 60 * 60 * 24 * 30 });
         await saveOrder(o);
         return c.id;
+    }
+
+    // ── Courier tracking helpers ──
+    const autoTracking = () => !!env.TRACK17_API_KEY;
+
+    // Adds a courier update to the order. Returns true if it moved the order to Delivered.
+    function addCourierEvent(o, ev) {
+        o.tracking = o.tracking || { carrier: '', number: '', url: '' };
+        o.tracking.events = o.tracking.events || [];
+        o.tracking.events.push(ev);
+        o.tracking.events.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+        o.tracking.stage = o.tracking.events.some(e => e.stage === 'delivered') ? 'delivered' : o.tracking.events[o.tracking.events.length - 1].stage;
+        if (ev.stage === 'delivered' && o.status === 'shipped') {
+            o.status = 'delivered';
+            o.history.push({ at: ev.at, status: 'delivered', message: ev.source === 'courier' ? 'Delivered (from courier tracking)' : '' });
+            return true;
+        }
+        return false;
+    }
+
+    // Asks 17TRACK for the latest courier events and adds any new ones
+    async function refreshCourierTracking(o, force) {
+        const t = o.tracking;
+        if (!autoTracking() || !t || !t.number || !['shipped', 'delivered'].includes(o.status)) return { changed: false };
+        if (!force && t.checkedAt && Date.now() - Date.parse(t.checkedAt) < TRACK_REFRESH_MINS * 60000) return { changed: false };
+        t.checkedAt = new Date().toISOString();
+        if (!t.registered) {
+            try { await track17(env, '/register', [{ number: t.number }]); } catch (e) { /* already registered is fine */ }
+            t.registered = true;
+        }
+        let delivered = false, added = 0;
+        try {
+            const data = await track17(env, '/gettrackinfo', [{ number: t.number }]);
+            const info = data.accepted && data.accepted[0] && data.accepted[0].track_info;
+            if (!info) { t.autoError = 'The courier has no updates for this tracking number yet.'; await saveOrder(o); return { changed: false, note: t.autoError }; }
+            t.autoError = '';
+            const latest = info.latest_status || {};
+            const providers = (info.tracking && info.tracking.providers) || [];
+            if (providers[0] && providers[0].provider && providers[0].provider.name && !t.carrier) t.carrier = providers[0].provider.name;
+            const events = providers.flatMap(p => p.events || []);
+            const seen = new Set((t.events || []).map(e => e.key).filter(Boolean));
+            // Oldest first, so each event's stage reflects how far along it was
+            events.sort((a, b) => String(a.time_utc || a.time_iso).localeCompare(String(b.time_utc || b.time_iso)));
+            events.forEach((e, i) => {
+                const key = (e.time_utc || e.time_iso || '') + '|' + (e.description || '');
+                if (seen.has(key)) return;
+                const isLast = i === events.length - 1;
+                const stage = (!isLast && e.stage === 'PickedUp') ? 'with_courier'
+                    : stageFrom17(isLast ? latest.status : (e.stage ? stageFromEventStage(e.stage) : 'InTransit'), isLast ? latest.sub_status : e.sub_status, e.description) || 'in_transit';
+                const at = new Date(e.time_utc || e.time_iso || Date.now()).toISOString();
+                if (addCourierEvent(o, { at, stage, location: cleanStr(e.location, 120), message: cleanStr(e.description, 300), source: 'courier', key })) delivered = true;
+                added++;
+            });
+        } catch (e) {
+            t.autoError = e.message;
+        }
+        await saveOrder(o);
+        if (delivered) context.waitUntil(sendOrderEmails(o, 'status'));
+        return { changed: added > 0, added, note: t.autoError || '' };
+    }
+    // 17TRACK event "stage" names -> their main status names
+    function stageFromEventStage(s) {
+        return ({ InfoReceived: 'InfoReceived', PickedUp: 'InTransit', Departure: 'InTransit', Arrival: 'InTransit',
+                  AvailableForPickup: 'AvailableForPickup', OutForDelivery: 'OutForDelivery', Delivered: 'Delivered',
+                  Returning: 'Exception', Returned: 'Exception', DeliveryFailure: 'DeliveryFailure' })[s] || 'InTransit';
     }
 
     const isAdmin   = u => u && (u.role === 'admin' || u.role === 'builder');
@@ -1077,7 +1207,8 @@ export async function onRequest(context) {
         // POST /api/shop/checkout — saves the order and starts a SumUp checkout for it
         if (route === 'shop/checkout' && method === 'POST') {
             const b = await request.json().catch(() => ({}));
-            if (!paymentsReady() && !isStaging) return json({ error: 'Card payment is not switched on yet. Please use our SumUp shop for now.', fallbackUrl: SHOP_FALLBACK }, 503);
+            const adminUser = await requestAdmin();
+            if (!paymentsReady() && !isStaging && !adminUser) return json({ error: 'Card payment is not switched on yet. Please use our SumUp shop for now.', fallbackUrl: SHOP_FALLBACK }, 503);
             const shop = await readShop();
             let priced;
             try { priced = priceBasket(shop, b.items, b.region); } catch (e) { return json({ error: e.message }, 400); }
@@ -1106,7 +1237,7 @@ export async function onRequest(context) {
             if (!paymentsReady()) return json({ orderId: o.id, key: o.key, total: o.total, simulate: true });
             try {
                 const checkoutId = await startPayment(o);
-                return json({ orderId: o.id, key: o.key, total: o.total, checkoutId });
+                return json({ orderId: o.id, key: o.key, total: o.total, checkoutId, simulate: !!adminUser });
             } catch (e) {
                 return json({ error: 'We could not start the card payment: ' + e.message, orderId: o.id, fallbackUrl: SHOP_FALLBACK }, 502);
             }
@@ -1135,11 +1266,14 @@ export async function onRequest(context) {
 
         // POST /api/shop/simulate-pay — staging only, before SumUp keys are added: pretend the card was paid
         if (route === 'shop/simulate-pay' && method === 'POST') {
-            if (!isStaging || paymentsReady()) return json({ error: 'Not available.' }, 404);
+            // Allowed for signed-in admins (live or staging), and for anyone on staging before SumUp is connected
+            const adminUser = await requestAdmin();
+            if (!adminUser && !(isStaging && !paymentsReady())) return json({ error: 'Only admins can make test payments.' }, 403);
             const b = await request.json().catch(() => ({}));
             let o = await readOrder(b.orderId);
             if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
-            o = await markPaid(o, { simulated: true });
+            o.test = true;
+            o = await markPaid(o, { simulated: true, simulatedBy: adminUser ? adminUser.name : 'staging visitor' });
             return json({ paid: true, order: publicOrder(o) });
         }
 
@@ -1164,6 +1298,7 @@ export async function onRequest(context) {
             const ok = o && ((b.key && safeEqual(o.key, b.key)) || (b.email && o.customer.email === cleanStr(b.email, 200).toLowerCase()));
             if (!ok) return json({ error: "We couldn't find an order with that number and email. Please check them and try again." }, 404);
             if (o.status === 'awaiting_payment') { try { o = await settleOrder(o); } catch (e) { /* show what we have */ } }
+            if (o.status === 'shipped') { try { await refreshCourierTracking(o, false); } catch (e) { /* show what we have */ } }
             return json({ order: publicOrder(o), key: o.key });
         }
 
@@ -1171,7 +1306,7 @@ export async function onRequest(context) {
 
         // GET /api/orders — summary list, newest first
         if (route === 'orders' && method === 'GET') {
-            return json({ orders: await readOrderIndex(), statuses: ORDER_STATUSES, paymentsReady: paymentsReady(), staging: isStaging });
+            return json({ orders: await readOrderIndex(), statuses: ORDER_STATUSES, courierStages: COURIER_STAGES, autoTracking: autoTracking(), paymentsReady: paymentsReady(), staging: isStaging });
         }
 
         // GET /api/orders/:id — the full order
@@ -1179,7 +1314,17 @@ export async function onRequest(context) {
             let o = await readOrder(route.slice(7));
             if (!o) return json({ error: 'Order not found.' }, 404);
             if (o.status === 'awaiting_payment' && url.searchParams.get('check') === '1') { try { o = await settleOrder(o); } catch (e) { /* ignore */ } }
-            return json({ ...o, trackUrl: trackLink(o) });
+            return json({ ...o, trackUrl: trackLink(o), autoTracking: autoTracking() });
+        }
+
+        // POST /api/orders/:id/refresh-tracking — get the latest from the courier now
+        if (route.startsWith('orders/') && route.endsWith('/refresh-tracking') && method === 'POST') {
+            if (!autoTracking()) return json({ error: 'Automatic courier tracking is not set up (TRACK17_API_KEY is missing).' }, 400);
+            const o = await readOrder(route.slice(7, -'/refresh-tracking'.length));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (!o.tracking || !o.tracking.number) return json({ error: 'Add a tracking number first.' }, 400);
+            const r = await refreshCourierTracking(o, true);
+            return json({ ...r, order: { ...o, trackUrl: trackLink(o), autoTracking: true } });
         }
 
         // PUT /api/orders/:id — change status, tracking, notes; optionally email the customer
@@ -1190,7 +1335,15 @@ export async function onRequest(context) {
             const now = new Date().toISOString();
             if (b.tracking !== undefined) {
                 const t = b.tracking || {};
-                o.tracking = (t.number || t.url) ? { carrier: cleanStr(t.carrier, 60), number: cleanStr(t.number, 80), url: /^https:\/\//i.test(String(t.url || '')) ? cleanStr(t.url, 400) : '' } : null;
+                const old = o.tracking || {};
+                const number = cleanStr(t.number, 80);
+                const sameParcel = old.number === number;
+                o.tracking = (number || t.url || (old.events || []).length) ? {
+                    ...(sameParcel ? old : { events: (old.events || []).filter(e => e.source !== 'courier') }),
+                    carrier: cleanStr(t.carrier, 60), number,
+                    url: /^https:\/\//i.test(String(t.url || '')) ? cleanStr(t.url, 400) : '',
+                    ...(sameParcel ? {} : { registered: false, checkedAt: '', autoError: '' }),
+                } : null;
             }
             if (b.staffNotes !== undefined) o.staffNotes = cleanStr(b.staffNotes, 4000);
             let statusChanged = false;
@@ -1199,12 +1352,29 @@ export async function onRequest(context) {
                 o.status = b.status; statusChanged = true;
                 o.history.push({ at: now, status: o.status, message: cleanStr(b.message, 500), by: me.name });
             }
+            let courierEmail = false;
+            if (b.courierUpdate && b.courierUpdate.stage) {
+                const cu = b.courierUpdate;
+                if (!COURIER_STAGES[cu.stage]) return json({ error: 'Unknown courier stage.' }, 400);
+                if (!['shipped', 'delivered'].includes(o.status)) return json({ error: 'Mark the order as Shipped first.' }, 400);
+                const before = o.status;
+                addCourierEvent(o, { at: now, stage: cu.stage, location: cleanStr(cu.location, 120), message: cleanStr(cu.message, 300), source: 'staff', by: me.name });
+                if (o.status !== before) statusChanged = true;
+                courierEmail = !!cu.notify;
+            }
             await saveOrder(o);
+            // A new tracking number: start following it with the courier straight away
+            if (autoTracking() && o.tracking && o.tracking.number && !o.tracking.registered && ['shipped', 'delivered'].includes(o.status)) {
+                try { await refreshCourierTracking(o, true); } catch (e) { /* shown in admin */ }
+            }
             let emailed = false;
-            if (statusChanged && b.notifyCustomer && o.status !== 'awaiting_payment') {
+            if (courierEmail && !statusChanged) {
+                try { await sendOrderEmails(o, 'courier', cleanStr(b.courierUpdate.message, 300)); emailed = true; } catch (e) { /* logged */ }
+            }
+            if (statusChanged && (b.notifyCustomer || courierEmail) && o.status !== 'awaiting_payment') {
                 try { await sendOrderEmails(o, 'status', cleanStr(b.message, 500)); emailed = true; } catch (e) { /* logged */ }
             }
-            return json({ ...o, trackUrl: trackLink(o), emailed });
+            return json({ ...o, trackUrl: trackLink(o), emailed, autoTracking: autoTracking() });
         }
 
         // DELETE /api/orders/:id — only unpaid (abandoned) orders, and only admins
