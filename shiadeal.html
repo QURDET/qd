@@ -1178,6 +1178,16 @@
             box-shadow: 0 6px 18px rgba(var(--gold-rgb), 0.2);
         }
 
+        /* Link version of a country option, and the non-clickable info version */
+        a.country-btn { text-decoration: none; box-sizing: border-box; }
+        .country-btn.country-info { cursor: default; }
+        .country-btn.country-info:hover {
+            border-color: #eeeeee;
+            background: #fafafa;
+            transform: none;
+            box-shadow: none;
+        }
+
         .country-label {
             font-family: 'Poppins', sans-serif;
             font-size: 1rem;
@@ -1263,6 +1273,7 @@
         [data-theme="dark"] .country-modal p { color: #a09080; }
         [data-theme="dark"] .country-btn { background: #3a3a3a; border-color: #4a4a4a; }
         [data-theme="dark"] .country-btn:hover { background: #3e3220; border-color: var(--gold); }
+        [data-theme="dark"] .country-btn.country-info:hover { background: #3a3a3a; border-color: #4a4a4a; }
         [data-theme="dark"] .country-label { color: #e8d9c5; }
         [data-theme="dark"] .country-sublabel { color: #a09080; }
         [data-theme="dark"] .country-label { color: #e8d9c5; }
@@ -1475,7 +1486,7 @@
                     <span class="arrow">&#9660;</span>
                 </button>
                 <div class="faq-answer">
-                    <p>At the moment we only ship to the UK, US, Canada and Australia, but are looking into shipping to more countries in the future!</p>
+                    <p>We ship to the UK, Canada and Australia from our online shop. In the US, Shia Deal is sold by Oudmania. In Dar es Salaam, send us a DM on <a href="https://www.instagram.com/qurandetectives/" target="_blank" rel="noopener" style="color: var(--gold);">Instagram</a> to get a copy. We're looking into more countries in the future!</p>
                 </div>
             </div>
             <div class="faq-item">
@@ -1534,8 +1545,20 @@
             <p>Choose where you're ordering from</p>
             <div class="country-options">
                 <button class="country-btn" onclick="goToCheckout('ukusau')">
-                    <span class="country-label">UK, US, Australia, Canada</span>
+                    <span class="country-label">UK, Australia, Canada</span>
+                    <span class="country-sublabel">Order online from our shop</span>
                 </button>
+                <!-- US: sold by our stockist Oudmania. To make this clickable, change the div to
+                     <a class="country-btn" href="OUDMANIA_URL" target="_blank" rel="noopener"> -->
+                <div class="country-btn country-info">
+                    <span class="country-label">United States</span>
+                    <span class="country-sublabel">Buy from Oudmania, our US stockist</span>
+                </div>
+                <!-- Dar es Salaam: no online shop, customers DM our Instagram -->
+                <a class="country-btn" href="https://www.instagram.com/qurandetectives/" target="_blank" rel="noopener">
+                    <span class="country-label">Dar es Salaam, Tanzania</span>
+                    <span class="country-sublabel">Send us a DM on Instagram @qurandetectives to get a copy</span>
+                </a>
             </div>
             <p style="margin-top: 1.2rem; font-size: 0.85rem; color: #888; text-align: center;">
                 Ordering from another country? Email us at <a href="mailto:qurandetectives@gmail.com" style="color: var(--gold);">qurandetectives@gmail.com</a>
