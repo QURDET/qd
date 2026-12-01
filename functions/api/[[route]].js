@@ -107,6 +107,8 @@ function buildEmail(bodyText, opts = {}) {
 
 async function sendEmail(env, msg) {
     if (!env.RESEND_API_KEY) throw new Error('Email is not set up yet — RESEND_API_KEY is missing in Cloudflare.');
+    // On the staging site, mark every email so nobody mistakes a test for a real one
+    if (env.SITE_ENV === 'staging') msg = { ...msg, subject: '[STAGING] ' + (msg.subject || '') };
     const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -765,7 +767,7 @@ export async function onRequest(context) {
             return json({ ok: true });
         }
         // GET /api/health
-        if (route === 'health' && method === 'GET') return json({ ok: true });
+        if (route === 'health' && method === 'GET') return json({ ok: true, env: env.SITE_ENV || 'production' });
 
         // GET /api/settings
         if (route === 'settings' && method === 'GET') return json((await readData()).settings || {});

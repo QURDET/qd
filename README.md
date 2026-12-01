@@ -6,7 +6,8 @@ Website for **Qur'an Detectives** and its card game **Shia Deal**, with a staff 
 
 The site is hosted on **Cloudflare Pages**.
 
-- Every push to `main` deploys automatically.
+- Every push to `main` deploys automatically to the live site, **qurandetectives.co.uk**.
+- Every push to `staging` deploys automatically to the test site, **staging.qurandetectives.co.uk**.
 - Static pages are served straight from the repo root.
 - The API runs as a Cloudflare Pages Function (`functions/api/[[route]].js`).
 - Data is stored in Cloudflare KV, bound as `QD_DATA`.
@@ -61,4 +62,14 @@ For local testing, set passwords with the `ADMIN_PASSWORD` and `STAFF_PASSWORD` 
 
 ## Workflow
 
-Commit directly to `main`. Cloudflare picks up the change and redeploys within a minute or two.
+1. Make changes on the `staging` branch (or a branch merged into `staging`).
+2. Cloudflare deploys it to **https://staging.qurandetectives.co.uk** within a minute or two. Check it there.
+3. When it looks right, merge `staging` into `main` (a pull request from `staging` to `main`). That publishes it to the live site.
+
+### How staging is kept separate
+
+- In Cloudflare Pages, `staging` is a *preview* branch, so it uses the **Preview** settings, not the Production ones.
+- The Preview `QD_DATA` binding points to its own KV namespace (`QD_DATA_STAGING`), so staging never reads or changes live orders, contacts, users or stock. A fresh staging namespace starts with the default data in `functions/api/[[route]].js`.
+- The Preview variable `SITE_ENV=staging` puts `[STAGING]` in front of every email subject. `GET /api/health` reports which one you are on.
+- `_headers` tells search engines not to index the staging site.
+- Secrets (`RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `INSTAGRAM_APP_SECRET`) are set separately for Preview. Without them staging still works, but email and Instagram features show a "not set up" error.
