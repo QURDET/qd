@@ -104,7 +104,7 @@
             '<div class="totals">' + o.items.map(function (i) { return '<div><span>' + i.qty + ' × ' + esc(i.name) + '</span><span>' + gbp(i.price * i.qty) + '</span></div>'; }).join('') +
             '<div><span>' + (o.collection ? 'Collection' : 'Shipping') + ' (' + esc(o.region) + ')</span><span>' + (o.shipping ? gbp(o.shipping) : 'Free') + '</span></div>' +
             '<div class="grand"><span>Total</span><span>' + gbp(o.total) + '</span></div></div>' +
-            '<p class="muted small">Ordered ' + when(o.createdAt) + (o.collection ? '' : ' · Delivering to ' + esc([o.city, o.country].filter(Boolean).join(', '))) + '</p>' +
+            '<p class="muted small">Ordered ' + when(o.createdAt) + (o.collection ? '' : o.shipType === 'pickup' ? ' · Sending to ' + esc(o.region) : ' · Delivering to ' + esc([o.city, o.country].filter(Boolean).join(', '))) + '</p>' +
             (history ? '<h2 style="margin-top:22px">Updates</h2><ul class="history">' + history + '</ul>' : '') +
             '<button class="btn-link" onclick="lookAgain()">Look up another order</button>';
         $('orderPanel').hidden = false;

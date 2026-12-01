@@ -523,6 +523,16 @@
         .shop-set-h { margin: 16px 0 8px; font-size: 0.9rem; color: #3B2417; }
         .shop-set-table { min-width: 600px; }
         .shop-set-table td { padding: 4px; }
+        .ss-ship { border: 1.5px solid #E8D5C4; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+        .ss-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-size: 0.8rem; }
+        .ss-row:last-child { margin-bottom: 0; }
+        .ss-row input[type=text] { flex: 1; min-width: 180px; padding: 6px 8px; border: 1.5px solid #E8D5C4; border-radius: 8px; font-family: inherit; font-size: 0.82rem; }
+        .ss-row input[type=number] { width: 80px; padding: 6px 8px; border: 1.5px solid #E8D5C4; border-radius: 8px; font-family: inherit; font-size: 0.82rem; }
+        .ss-row select { padding: 6px 8px; border: 1.5px solid #E8D5C4; border-radius: 8px; font-family: inherit; font-size: 0.82rem; }
+        .ss-row .btn { margin-left: auto; }
+        .ss-on { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+        [data-theme="dark"] .ss-ship { border-color: #4a3020; }
+        [data-theme="dark"] .ss-row input, [data-theme="dark"] .ss-row select { background: #1a1310; border-color: #4a3020; color: #EFE0CE; }
         .shop-set-table input[type=text], .shop-set-table input[type=number] { width: 100%; padding: 6px 8px; border: 1.5px solid #E8D5C4; border-radius: 8px; font-family: inherit; font-size: 0.82rem; }
         [data-theme="dark"] .order-box { background: #1a1310; }
         [data-theme="dark"] .order-history { color: #C8A882; }
@@ -1224,7 +1234,7 @@
 
 <!-- ── SHOP PRICES & SHIPPING ── -->
 <div class="modal-overlay" id="shop-settings-modal">
-    <div class="modal" style="width:760px">
+    <div class="modal" style="width:860px">
         <h3>Prices &amp; shipping</h3>
         <p style="font-size:0.85rem;color:#9B7B6E;margin:-12px 0 16px">These are what customers pay in the basket. Prices are in £. Changes apply straight away on this site.</p>
         <h4 class="shop-set-h">Products</h4>
@@ -1233,13 +1243,22 @@
             <tbody id="ss-products"></tbody>
         </table></div>
         <button class="btn btn-outline btn-sm" onclick="ssAddRow('products')">+ Add product</button>
-        <h4 class="shop-set-h">Shipping options</h4>
+        <h4 class="shop-set-h">Countries</h4>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Customers pick one of these first. The note shows under it when picked (e.g. a local collection point).</p>
         <div style="overflow-x:auto"><table class="shop-set-table">
-            <thead><tr><th>On</th><th>Name customers see</th><th>First item £</th><th>Each extra £</th><th>Collection</th><th></th></tr></thead>
-            <tbody id="ss-shipping"></tbody>
+            <thead><tr><th>On</th><th>Code</th><th>Name customers see</th><th>Note</th><th></th></tr></thead>
+            <tbody id="ss-countries"></tbody>
         </table></div>
-        <button class="btn btn-outline btn-sm" onclick="ssAddRow('shipping')">+ Add shipping option</button>
-        <p style="font-size:0.78rem;color:#9B7B6E;margin-top:12px">"Stock SKU" links a product to a row in your inventory, so paid orders take it off stock. Collection options don't ask for an address.</p>
+        <button class="btn btn-outline btn-sm" onclick="ssAddRow('countries')">+ Add country</button>
+
+        <h4 class="shop-set-h">Delivery options</h4>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Each option belongs to one country. <strong>Home delivery</strong> asks for an address, <strong>Locker / ParcelShop</strong> asks which one, <strong>Collection</strong> asks for nothing. "Extra question" adds a text box; "Map link" adds a button that opens a finder map.</p>
+        <div id="ss-shipping"></div>
+        <button class="btn btn-outline btn-sm" onclick="ssAddRow('shipping')">+ Add delivery option</button>
+
+        <h4 class="shop-set-h">Other wording</h4>
+        <div class="form-group"><label>Text under the countries</label><input type="text" id="ss-other-country" maxlength="300"></div>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin-top:12px">"Stock SKU" links a product to a row in your inventory, so paid orders take it off stock.</p>
         <div class="modal-actions">
             <button class="btn btn-outline" onclick="closeModal('shop-settings-modal')">Cancel</button>
             <button class="btn btn-purple" onclick="saveShopSettings()">Save</button>
@@ -2114,7 +2133,9 @@ async function openOrder(id, check) {
         <div class="order-grid">
             <div class="order-box">
                 <h4>${o.collection ? 'Collection' : 'Send to'}</h4>
-                ${o.collection ? escHtml(o.regionName) : [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).map(escHtml).join('<br>')}
+                ${o.collection ? escHtml(o.regionName) : o.shipType === 'pickup' ? escHtml(o.customer.name) + '<br><strong>' + escHtml(o.regionName) + '</strong><br>' + escHtml(a.country || '') : [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).map(escHtml).join('<br>')}
+                ${o.collection || o.shipType === 'pickup' ? '' : '<div style="margin-top:4px;font-size:0.78rem;color:#9B7B6E">' + escHtml(o.regionName) + '</div>'}
+                ${o.shippingInfo ? `<div style="margin-top:8px"><strong>${escHtml(o.shippingInfoLabel || 'Details')}:</strong> ${escHtml(o.shippingInfo)}</div>` : ''}
                 <div style="margin-top:8px"><a href="mailto:${escHtml(o.customer.email)}">${escHtml(o.customer.email)}</a>${o.customer.phone ? '<br>' + escHtml(o.customer.phone) : ''}</div>
                 ${o.customer.note ? `<div style="margin-top:8px"><strong>Note:</strong> ${escHtml(o.customer.note)}</div>` : ''}
             </div>
@@ -2246,30 +2267,52 @@ async function openShopSettings() {
 }
 function ssRender() {
     const chk = (v, f) => `<input type="checkbox" data-f="${f}" ${v ? 'checked' : ''}>`;
-    const txt = (v, f, ph) => `<input type="text" data-f="${f}" value="${escHtml(v == null ? '' : v)}" placeholder="${ph || ''}">`;
+    const txt = (v, f, ph) => `<input type="text" data-f="${f}" value="${escHtml(v == null ? '' : v)}" placeholder="${escHtml(ph || '')}">`;
     const num = (v, f) => `<input type="number" step="0.01" min="0" data-f="${f}" value="${Number(v || 0).toFixed(2)}">`;
     document.getElementById('ss-products').innerHTML = _shopCfg.products.map((p, i) => `<tr data-id="${escHtml(p.id)}">
         <td>${chk(p.active !== false, 'active')}</td><td>${txt(p.name, 'name')}</td><td style="width:90px">${num(p.price, 'price')}</td>
         <td>${txt(p.image, 'image', 'e.g. whats-in-box.jpeg')}</td><td style="width:100px">${txt(p.sku, 'sku')}</td>
         <td><button class="btn btn-outline btn-sm" onclick="ssRemove('products', ${i})">✕</button></td></tr>`).join('');
-    document.getElementById('ss-shipping').innerHTML = _shopCfg.shipping.map((s, i) => `<tr data-id="${escHtml(s.id)}">
-        <td>${chk(s.active !== false, 'active')}</td><td>${txt(s.name, 'name')}</td><td style="width:90px">${num(s.first, 'first')}</td>
-        <td style="width:90px">${num(s.extra, 'extra')}</td><td style="text-align:center">${chk(s.collection, 'collection')}</td>
-        <td><button class="btn btn-outline btn-sm" onclick="ssRemove('shipping', ${i})">✕</button></td></tr>`).join('');
+    document.getElementById('ss-countries').innerHTML = _shopCfg.countries.map((c, i) => `<tr data-id="${escHtml(c.id)}">
+        <td>${chk(c.active !== false, 'active')}</td><td style="width:70px">${txt(c.id, 'id', 'GB')}</td><td>${txt(c.name, 'name')}</td>
+        <td>${txt(c.note, 'note', 'optional')}</td>
+        <td><button class="btn btn-outline btn-sm" onclick="ssRemove('countries', ${i})">✕</button></td></tr>`).join('');
+    const countryOpts = v => _shopCfg.countries.map(c => `<option value="${escHtml(c.id)}" ${c.id === v ? 'selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
+    const typeOpts = v => [['delivery', 'Home delivery'], ['pickup', 'Locker / ParcelShop'], ['collection', 'Collection']]
+        .map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+    // Group the options by country so they're easy to find
+    const order = _shopCfg.countries.map(c => c.id);
+    const idx = _shopCfg.shipping.map((r, i) => i).sort((a, b) => order.indexOf(_shopCfg.shipping[a].country) - order.indexOf(_shopCfg.shipping[b].country));
+    document.getElementById('ss-shipping').innerHTML = idx.map(i => { const r = _shopCfg.shipping[i]; return `<div class="ss-ship" data-i="${i}" data-id="${escHtml(r.id)}">
+        <div class="ss-row">
+            <label class="ss-on">${chk(r.active !== false, 'active')} On</label>
+            <select data-f="country">${countryOpts(r.country)}</select>
+            <select data-f="type">${typeOpts(r.type)}</select>
+            <label>First item £ ${num(r.first, 'first')}</label>
+            <label>Each extra £ ${num(r.extra, 'extra')}</label>
+            <button class="btn btn-outline btn-sm" onclick="ssRemove('shipping', ${i})" title="Remove">✕</button>
+        </div>
+        <div class="ss-row">${txt(r.name, 'name', 'Name customers see, e.g. Royal Mail Tracked 48')}${txt(r.description, 'description', 'Short description (optional)')}</div>
+        <div class="ss-row">${txt(r.ask, 'ask', 'Extra question (optional), e.g. Which locker?')}<label class="ss-on">${chk(r.askRequired, 'askRequired')} Must answer</label></div>
+        <div class="ss-row">${txt(r.mapUrl, 'mapUrl', 'Map link (optional), https://…')}${txt(r.mapLabel, 'mapLabel', 'Map button text, e.g. Find a locker')}</div>
+    </div>`; }).join('');
+    document.getElementById('ss-other-country').value = (_shopCfg.texts && _shopCfg.texts.otherCountry) || '';
 }
 function ssCollect() {
-    const read = (tbody, keys) => [...document.querySelectorAll('#' + tbody + ' tr')].map(tr => {
-        const o = { id: tr.dataset.id };
-        tr.querySelectorAll('[data-f]').forEach(el => { o[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value; });
-        return o;
-    });
-    _shopCfg.products = read('ss-products');
-    _shopCfg.shipping = read('ss-shipping');
+    const readEl = (el, o) => { el.querySelectorAll('[data-f]').forEach(x => { o[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.type === 'number' ? Number(x.value) : x.value; }); return o; };
+    _shopCfg.products = [...document.querySelectorAll('#ss-products tr')].map(tr => readEl(tr, { id: tr.dataset.id }));
+    _shopCfg.countries = [...document.querySelectorAll('#ss-countries tr')].map(tr => readEl(tr, {}));
+    const ship = [..._shopCfg.shipping];
+    document.querySelectorAll('#ss-shipping .ss-ship').forEach(el => { ship[+el.dataset.i] = readEl(el, { id: el.dataset.id }); });
+    _shopCfg.shipping = ship;
+    _shopCfg.texts = { otherCountry: document.getElementById('ss-other-country').value };
 }
 function ssAddRow(kind) {
     ssCollect();
     const id = (kind === 'products' ? 'product-' : 'ship-') + Date.now().toString(36);
-    _shopCfg[kind].push(kind === 'products' ? { id, name: '', price: 0, image: '', sku: '', active: true } : { id, name: '', first: 0, extra: 0, collection: false, active: true });
+    if (kind === 'products') _shopCfg.products.push({ id, name: '', price: 0, image: '', sku: '', active: true });
+    else if (kind === 'countries') _shopCfg.countries.push({ id: '', name: '', note: '', active: true });
+    else _shopCfg.shipping.push({ id, country: (_shopCfg.countries[0] || {}).id || '', type: 'delivery', name: '', description: '', first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true });
     ssRender();
 }
 function ssRemove(kind, i) { ssCollect(); _shopCfg[kind].splice(i, 1); ssRender(); }

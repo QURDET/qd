@@ -161,17 +161,34 @@ const DEFAULT_SHOP = {
         { id: 'shia-deal', name: 'Shia Deal Card Game', price: 25, image: 'whats-in-box.jpeg',
           description: 'The complete Shia Deal deck with the official rules. 2-6 players.', sku: '', active: true },
     ],
-    // first = shipping for the first item, extra = for each item after that.
-    // collection = no delivery address needed.
-    shipping: [
-        { id: 'UK',  name: 'United Kingdom',           first: 3.99,  extra: 1.00, active: true },
-        { id: 'US',  name: 'United States',            first: 12.99, extra: 3.00, active: true },
-        { id: 'CA',  name: 'Canada',                   first: 12.99, extra: 3.00, active: true },
-        { id: 'AU',  name: 'Australia',                first: 14.99, extra: 3.00, active: true },
-        { id: 'TZ',  name: 'Tanzania (Dar es Salaam)', first: 14.99, extra: 3.00, active: true },
-        { id: 'COLLECT-STANMORE',   name: 'Collect from Stanmore (free)',   first: 0, extra: 0, collection: true, active: true },
-        { id: 'COLLECT-BIRMINGHAM', name: 'Collect from Birmingham (free)', first: 0, extra: 0, collection: true, active: true },
+    // Countries customers can choose first. note = optional text shown when it's picked.
+    countries: [
+        { id: 'GB', name: 'United Kingdom', note: '', active: true },
+        { id: 'US', name: 'United States', note: 'In Orlando, Florida you can also collect a copy from Oudhmania.', active: true },
+        { id: 'CA', name: 'Canada', note: '', active: true },
+        { id: 'AU', name: 'Australia', note: '', active: true },
+        { id: 'TZ', name: 'Tanzania (Dar es Salaam)', note: 'You can also DM us on Instagram @qurandetectives to get a copy.', active: true },
     ],
+    // Delivery options for each country.
+    // type: delivery (asks for an address) | pickup (locker / ParcelShop, asks which one) | collection (no address)
+    // first = price for the first item, extra = for each item after that.
+    // ask = label of an extra text box (empty = none); askRequired = must be filled in.
+    // mapUrl / mapLabel = a button that opens a map to find a locker or shop.
+    shipping: [
+        { id: 'GB-HOME', country: 'GB', type: 'delivery', name: 'Home delivery (Royal Mail Tracked 48)', description: 'Usually 2-3 working days.', first: 3.99, extra: 1.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'GB-EVRI', country: 'GB', type: 'pickup', name: 'Evri ParcelShop or locker', description: 'Collect from a shop or locker near you.', first: 3.49, extra: 1.00, ask: 'Which ParcelShop or locker? (name and address)', askRequired: true, mapUrl: 'https://www.evri.com/find-a-parcelshop', mapLabel: 'Find a ParcelShop or locker', active: true },
+        { id: 'GB-INPOST', country: 'GB', type: 'pickup', name: 'InPost locker', description: 'Pick up from a 24/7 locker.', first: 3.49, extra: 1.00, ask: 'Which locker? (locker ID or address)', askRequired: true, mapUrl: 'https://inpost.co.uk/lockers/', mapLabel: 'Find a locker', active: true },
+        { id: 'GB-STANMORE', country: 'GB', type: 'collection', name: 'Collect from Stanmore', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'GB-BIRMINGHAM', country: 'GB', type: 'collection', name: 'Collect from Birmingham', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'US-HOME', country: 'US', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'CA-HOME', country: 'CA', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'AU-HOME', country: 'AU', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-14 working days.', first: 14.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'TZ-HOME', country: 'TZ', type: 'delivery', name: 'Delivery in Dar es Salaam', description: '', first: 14.99, extra: 3.00, ask: 'Directions for the driver (landmark, building, floor)', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+    ],
+    // Other checkout wording
+    texts: {
+        otherCountry: 'Ordering from another country? Email us at qurandetectives@gmail.com',
+    },
 };
 // What customers see for each order status
 const ORDER_STATUSES = {
@@ -272,7 +289,7 @@ function cleanStr(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\
 
 // Prices + shipping are always worked out here from the saved shop settings,
 // never trusted from the browser
-function priceBasket(shop, items, regionId) {
+function priceBasket(shop, items, regionId, countryId) {
     const lines = [];
     for (const it of (Array.isArray(items) ? items : [])) {
         const p = shop.products.find(x => x.id === it.id && x.active !== false);
@@ -283,12 +300,14 @@ function priceBasket(shop, items, regionId) {
         if (existing) existing.qty += qty; else lines.push({ id: p.id, name: p.name, price: money(p.price), qty, sku: p.sku || '' });
     }
     if (!lines.length) throw new Error('Your basket is empty.');
-    const region = shop.shipping.find(r => r.id === regionId && r.active !== false);
-    if (!region) throw new Error('Please choose where your order is going.');
+    const country = shop.countries.find(c => c.id === countryId && c.active !== false);
+    if (!country) throw new Error('Please choose which country your order is going to.');
+    const region = shop.shipping.find(r => r.id === regionId && r.country === country.id && r.active !== false);
+    if (!region) throw new Error('Please choose a delivery option.');
     const count = lines.reduce((s, l) => s + l.qty, 0);
     const subtotal = money(lines.reduce((s, l) => s + l.price * l.qty, 0));
     const shipping = money(Number(region.first || 0) + Number(region.extra || 0) * (count - 1));
-    return { lines, region, subtotal, shipping, total: money(subtotal + shipping) };
+    return { lines, region, country, subtotal, shipping, total: money(subtotal + shipping) };
 }
 
 async function sumupFetch(env, path, opts = {}) {
@@ -310,7 +329,8 @@ function publicOrder(o) {
         id: o.id, createdAt: o.createdAt, status: o.status, statusLabel: ORDER_STATUSES[o.status] || o.status,
         items: o.items.map(i => ({ name: i.name, price: i.price, qty: i.qty })),
         subtotal: o.subtotal, shipping: o.shipping, total: o.total, currency: o.currency,
-        region: o.regionName, collection: !!o.collection,
+        region: o.regionName, collection: !!o.collection, shipType: o.shipType || (o.collection ? 'collection' : 'delivery'),
+        shippingInfo: o.shippingInfo || '', shippingInfoLabel: o.shippingInfoLabel || '',
         name: o.customer.name, city: o.address && o.address.city, country: o.address && o.address.country,
         tracking: o.tracking ? {
             carrier: o.tracking.carrier || '', number: o.tracking.number || '', url: o.tracking.url || '',
@@ -331,9 +351,11 @@ function orderLinesText(o) {
         + `\nShipping (${o.regionName}): ${fmtGBP(o.shipping)}\nTotal: ${fmtGBP(o.total)}`;
 }
 function orderAddressText(o) {
-    if (o.collection) return `Collection: ${o.regionName}`;
+    const info = o.shippingInfo ? `\n${o.shippingInfoLabel || 'Details'}: ${o.shippingInfo}` : '';
+    if (o.collection) return `Collection: ${o.regionName}${info}`;
+    if (o.shipType === 'pickup') return `${o.customer.name}\n${o.regionName}${info}\n${(o.address && o.address.country) || ''}`;
     const a = o.address || {};
-    return [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).join('\n');
+    return [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).join('\n') + info;
 }
 
 // ── Instagram (Instagram API with Instagram Login) ──
@@ -537,6 +559,12 @@ export async function onRequest(context) {
         const s = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEFAULT_SHOP));
         if (!Array.isArray(s.products)) s.products = [];
         if (!Array.isArray(s.shipping)) s.shipping = [];
+        // Settings saved before countries existed: start from the new defaults (keeping products)
+        if (!Array.isArray(s.countries) || s.shipping.some(r => !r.country)) {
+            s.countries = JSON.parse(JSON.stringify(DEFAULT_SHOP.countries));
+            s.shipping = JSON.parse(JSON.stringify(DEFAULT_SHOP.shipping));
+        }
+        s.texts = { ...DEFAULT_SHOP.texts, ...(s.texts || {}) };
         return s;
     }
     async function readOrder(id) {
@@ -574,7 +602,7 @@ export async function onRequest(context) {
         let subject, body;
         if (kind === 'paid') {
             subject = `Order ${o.id} confirmed`;
-            body = `Assalamu alaikum ${first},\n\nThank you for your order! We've received your payment and will get it ready soon, insha'Allah.\n\nOrder number: ${o.id}\n\n${orderLinesText(o)}\n\n${o.collection ? "We'll email you when it's ready to collect." : 'Delivering to:\n' + orderAddressText(o)}\n\nTrack your order any time: ${trackLink(o)}`;
+            body = `Assalamu alaikum ${first},\n\nThank you for your order! We've received your payment and will get it ready soon, insha'Allah.\n\nOrder number: ${o.id}\n\n${orderLinesText(o)}\n\n${o.collection ? "We'll email you when it's ready to collect." : (o.shipType === 'pickup' ? 'Sending to:\n' : 'Delivering to:\n') + orderAddressText(o)}\n\nTrack your order any time: ${trackLink(o)}`;
             if (cfg.notifyTo) {
                 const alert = buildEmail(`New paid order ${o.id}${o.test ? ' (TEST payment)' : ''}\n\n${orderLinesText(o)}\n\nCustomer: ${o.customer.name} <${o.customer.email}>${o.customer.phone ? '\nPhone: ' + o.customer.phone : ''}\n\n${orderAddressText(o)}${o.customer.note ? '\n\nNote from customer: ' + o.customer.note : ''}\n\nOpen the staff dashboard: ${SITE}/admin.html`);
                 jobs.push(sendEmail(env, { from, to: [cfg.notifyTo], reply_to: o.customer.email,
@@ -1250,7 +1278,12 @@ export async function onRequest(context) {
             const shop = await readShop();
             return json({
                 products: shop.products.filter(p => p.active !== false).map(p => ({ id: p.id, name: p.name, price: money(p.price), image: p.image || '', description: p.description || '' })),
-                shipping: shop.shipping.filter(r => r.active !== false).map(r => ({ id: r.id, name: r.name, first: money(r.first), extra: money(r.extra), collection: !!r.collection })),
+                countries: shop.countries.filter(c => c.active !== false && shop.shipping.some(r => r.country === c.id && r.active !== false)).map(c => ({ id: c.id, name: c.name, note: c.note || '' })),
+                shipping: shop.shipping.filter(r => r.active !== false).map(r => ({
+                    id: r.id, country: r.country, type: r.type, name: r.name, description: r.description || '',
+                    first: money(r.first), extra: money(r.extra), ask: r.ask || '', askRequired: !!r.askRequired,
+                    mapUrl: r.mapUrl || '', mapLabel: r.mapLabel || '' })),
+                texts: shop.texts,
                 currency: SHOP_CURRENCY,
                 paymentsReady: paymentsReady(),
                 staging: isStaging,
@@ -1266,24 +1299,28 @@ export async function onRequest(context) {
             if (!paymentsReady() && !isStaging && !adminUser) return json({ error: 'Card payment is not switched on yet. Please use our SumUp shop for now.', fallbackUrl: SHOP_FALLBACK }, 503);
             const shop = await readShop();
             let priced;
-            try { priced = priceBasket(shop, b.items, b.region); } catch (e) { return json({ error: e.message }, 400); }
+            try { priced = priceBasket(shop, b.items, b.region, b.country); } catch (e) { return json({ error: e.message }, 400); }
             const c = b.customer || {}, a = b.address || {};
             const customer = { name: cleanStr(c.name, 100), email: cleanStr(c.email, 200).toLowerCase(), phone: cleanStr(c.phone, 40), note: cleanStr(c.note, 500) };
             if (!customer.name) return json({ error: 'Please enter your name.' }, 400);
             if (!EMAIL_RE.test(customer.email)) return json({ error: 'Please enter a valid email address.' }, 400);
-            const collection = !!priced.region.collection;
-            const address = collection ? null : {
+            const shipType = priced.region.type || 'delivery';
+            const collection = shipType === 'collection';
+            const address = shipType === 'delivery' ? {
                 line1: cleanStr(a.line1, 120), line2: cleanStr(a.line2, 120), city: cleanStr(a.city, 80),
-                county: cleanStr(a.county, 80), postcode: cleanStr(a.postcode, 20), country: priced.region.name,
-            };
-            if (address && (!address.line1 || !address.city || !address.postcode)) return json({ error: 'Please fill in your delivery address (first line, town/city and postcode).' }, 400);
+                county: cleanStr(a.county, 80), postcode: cleanStr(a.postcode, 20), country: priced.country.name,
+            } : { country: priced.country.name };
+            if (shipType === 'delivery' && (!address.line1 || !address.city || !address.postcode)) return json({ error: 'Please fill in your delivery address (first line, town/city and postcode).' }, 400);
+            const shippingInfo = priced.region.ask ? cleanStr(b.shippingInfo, 500) : '';
+            if (priced.region.ask && priced.region.askRequired && !shippingInfo) return json({ error: 'Please fill in: ' + priced.region.ask }, 400);
             const now = new Date().toISOString();
             let id = newOrderId();
             while (await env.QD_DATA.get('order:' + id)) id = newOrderId();
             const o = {
                 id, key: newKey(), createdAt: now, status: 'awaiting_payment', currency: SHOP_CURRENCY,
                 items: priced.lines, subtotal: priced.subtotal, shipping: priced.shipping, total: priced.total,
-                region: priced.region.id, regionName: priced.region.name, collection,
+                region: priced.region.id, regionName: priced.region.name, collection, shipType,
+                country: priced.country.id, shippingInfo, shippingInfoLabel: priced.region.ask || '',
                 customer, address, tracking: null, staffNotes: '', test: isStaging,
                 payment: { attempts: 0 },
                 history: [{ at: now, status: 'awaiting_payment', message: 'Order placed', public: false }],
@@ -1453,13 +1490,24 @@ export async function onRequest(context) {
                 id: slug(p.id || p.name), name: cleanStr(p.name, 120), price: money(p.price), image: cleanStr(p.image, 300),
                 description: cleanStr(p.description, 500), sku: cleanStr(p.sku, 40), active: p.active !== false,
             })).filter(p => p.id && p.name && p.price >= 0);
+            const countries = (Array.isArray(b.countries) ? b.countries : []).map(c => ({
+                id: slug(c.id || c.name).toUpperCase(), name: cleanStr(c.name, 80), note: cleanStr(c.note, 300), active: c.active !== false,
+            })).filter(c => c.id && c.name);
+            const TYPES = ['delivery', 'pickup', 'collection'];
+            const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? cleanStr(u, 400) : '';
             const shipping = (Array.isArray(b.shipping) ? b.shipping : []).map(r => ({
-                id: slug(r.id || r.name), name: cleanStr(r.name, 80), first: money(r.first || 0), extra: money(r.extra || 0),
-                collection: !!r.collection, active: r.active !== false,
-            })).filter(r => r.id && r.name);
-            if (!products.length || !shipping.length) return json({ error: 'You need at least one product and one shipping option.' }, 400);
-            await env.QD_DATA.put('shop:config', JSON.stringify({ products, shipping }));
-            return json({ products, shipping });
+                id: slug(r.id || r.name), country: cleanStr(r.country, 40).toUpperCase(), type: TYPES.includes(r.type) ? r.type : 'delivery',
+                name: cleanStr(r.name, 80), description: cleanStr(r.description, 200),
+                first: money(r.first || 0), extra: money(r.extra || 0),
+                ask: cleanStr(r.ask, 120), askRequired: !!(r.ask && r.askRequired),
+                mapUrl: safeUrl(r.mapUrl), mapLabel: cleanStr(r.mapLabel, 60), active: r.active !== false,
+            })).filter(r => r.id && r.name && countries.some(c => c.id === r.country));
+            const texts = { otherCountry: cleanStr((b.texts || {}).otherCountry, 300) };
+            if (!products.length || !countries.length || !shipping.length) return json({ error: 'You need at least one product, one country and one delivery option.' }, 400);
+            const ids = new Set();
+            for (const r of shipping) { if (ids.has(r.id)) return json({ error: 'Two delivery options have the same ID: ' + r.id }, 400); ids.add(r.id); }
+            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts }));
+            return json({ products, countries, shipping, texts });
         }
 
         // GET /api/inventory

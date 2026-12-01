@@ -108,3 +108,19 @@ code { background: rgba(0,0,0,.07); padding: 1px 6px; border-radius: 5px; }
 .steps-small { margin: 14px 0 10px; }
 .steps-small .step { font-size: .7rem; }
 .courier-box .history { margin-top: 14px; }
+.field-label { font-size: .85rem; font-weight: 600; margin: 4px 0 8px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.choice { border: 2px solid var(--line); background: var(--bg); color: var(--text); border-radius: 30px; padding: 9px 16px; font: inherit; font-size: .9rem; cursor: pointer; }
+.choice.selected { border-color: var(--brand); background: var(--test-bg); font-weight: 600; }
+#countryNote { margin: -2px 0 10px; }
+#otherCountry { margin-bottom: 14px; }
+#optionsWrap { margin-top: 6px; }
+.ship-option { display: flex; align-items: center; gap: 12px; border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; }
+.ship-option.selected { border-color: var(--brand); background: var(--test-bg); }
+.ship-option input { accent-color: var(--brand); width: 18px; height: 18px; flex-shrink: 0; }
+.ship-main { flex: 1; display: flex; flex-direction: column; }
+.ship-name { font-weight: 600; }
+.ship-desc { font-size: .8rem; color: var(--muted); }
+.ship-price { font-weight: 700; white-space: nowrap; }
+#askWrap { margin: 6px 0 4px; }
+.map-btn { display: inline-block; margin-bottom: 10px; text-decoration: none; }

@@ -34,10 +34,19 @@
         <!-- Step 2: delivery + details -->
         <section class="panel" id="detailsPanel" hidden>
             <h2>Delivery</h2>
-            <label class="field">
-                <span>Where is your order going?</span>
-                <select id="region"></select>
-            </label>
+            <p class="field-label">Which country is it going to?</p>
+            <div class="choices" id="countryChoices" role="radiogroup" aria-label="Country"></div>
+            <p class="muted small" id="countryNote" hidden></p>
+            <p class="muted small" id="otherCountry"></p>
+
+            <div id="optionsWrap" hidden>
+                <p class="field-label">How would you like to get it?</p>
+                <div id="shipOptions" role="radiogroup" aria-label="Delivery option"></div>
+                <div id="askWrap" hidden>
+                    <a id="mapBtn" class="btn-secondary map-btn" href="#" target="_blank" rel="noopener" hidden></a>
+                    <label class="field"><span id="askLabel"></span><textarea id="f-shipinfo" rows="2" maxlength="500"></textarea></label>
+                </div>
+            </div>
 
             <div class="totals" id="totals"></div>
 
@@ -134,7 +143,43 @@
     function lines() {
         return QDBasket.items().map(function (i) { var p = product(i.id); return p ? { p: p, qty: i.qty } : null; }).filter(Boolean);
     }
-    function region() { return SHOP.shipping.find(function (r) { return r.id === $('region').value; }); }
+    var COUNTRY = '', OPTION = '';
+    function region() { return SHOP.shipping.find(function (r) { return r.id === OPTION && r.country === COUNTRY; }); }
+
+    // Step 1: country buttons. Step 2: that country's delivery options.
+    function renderCountries() {
+        $('countryChoices').innerHTML = SHOP.countries.map(function (c) {
+            return '<button type="button" class="choice' + (c.id === COUNTRY ? ' selected' : '') + '" role="radio" aria-checked="' + (c.id === COUNTRY) + '" onclick="pickCountry(\'' + esc(c.id) + '\')">' + esc(c.name) + '</button>';
+        }).join('');
+        var c = SHOP.countries.find(function (x) { return x.id === COUNTRY; });
+        $('countryNote').textContent = c && c.note ? c.note : '';
+        $('countryNote').hidden = !(c && c.note);
+        var opts = SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
+        $('optionsWrap').hidden = !COUNTRY;
+        $('shipOptions').innerHTML = opts.map(function (r) {
+            var t = totalsFor(r);
+            return '<label class="ship-option' + (r.id === OPTION ? ' selected' : '') + '"><input type="radio" name="shipopt" value="' + esc(r.id) + '"' + (r.id === OPTION ? ' checked' : '') + ' onchange="pickOption(this.value)">' +
+                '<span class="ship-main"><span class="ship-name">' + esc(r.name) + '</span>' + (r.description ? '<span class="ship-desc">' + esc(r.description) + '</span>' : '') + '</span>' +
+                '<span class="ship-price">' + (t ? gbp(t) : 'Free') + '</span></label>';
+        }).join('');
+        var r = region();
+        $('askWrap').hidden = !(r && (r.ask || r.mapUrl));
+        $('askLabel').parentNode.hidden = !(r && r.ask);
+        $('askLabel').innerHTML = r && r.ask ? esc(r.ask) + (r.askRequired ? '' : ' <em>(optional)</em>') : '';
+        $('mapBtn').hidden = !(r && r.mapUrl);
+        if (r && r.mapUrl) { $('mapBtn').href = r.mapUrl; $('mapBtn').textContent = '📍 ' + (r.mapLabel || 'Open map'); }
+        var type = r ? r.type : '';
+        $('addressFields').hidden = type !== 'delivery';
+        $('collectNote').hidden = type !== 'collection';
+    }
+    function totalsFor(r) { var count = QDBasket.count() || 1; return r.first + r.extra * (count - 1); }
+    function pickCountry(id) {
+        if (COUNTRY !== id) { COUNTRY = id; OPTION = ''; }
+        var opts = SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
+        if (opts.length === 1) OPTION = opts[0].id;      // only one way: choose it for them
+        renderCountries(); renderTotals();
+    }
+    function pickOption(id) { OPTION = id; renderCountries(); renderTotals(); }
     function totals() {
         var ls = lines(), count = ls.reduce(function (s, l) { return s + l.qty; }, 0);
         var sub = ls.reduce(function (s, l) { return s + l.p.price * l.qty; }, 0);
@@ -173,11 +218,19 @@
 
     function renderTotals() {
         var t = totals(), r = t.region;
-        $('addressFields').hidden = !!(r && r.collection);
-        $('collectNote').hidden = !(r && r.collection);
+        if (SHOP.countries) renderCountriesPrices();
         $('totals').innerHTML = '<div><span>Items (' + t.count + ')</span><span>' + gbp(t.sub) + '</span></div>' +
-            '<div><span>' + (r && r.collection ? 'Collection' : 'Shipping') + '</span><span>' + (r ? (t.ship ? gbp(t.ship) : 'Free') : 'Choose above') + '</span></div>' +
+            '<div><span>' + (r && r.type === 'collection' ? 'Collection' : 'Delivery') + '</span><span>' + (r ? (t.ship ? gbp(t.ship) : 'Free') : 'Choose above') + '</span></div>' +
             '<div class="grand"><span>Total</span><span>' + gbp(t.total) + '</span></div>';
+    }
+
+    // Keep the option prices right when the number of items changes
+    function renderCountriesPrices() {
+        document.querySelectorAll('#shipOptions .ship-option').forEach(function (el) {
+            var r = SHOP.shipping.find(function (x) { return x.id === el.querySelector('input').value; });
+            var t = r ? totalsFor(r) : 0;
+            el.querySelector('.ship-price').textContent = t ? gbp(t) : 'Free';
+        });
     }
 
     function showError(el, msg) { el.textContent = msg; el.hidden = !msg; }
@@ -188,14 +241,18 @@
         var r = region();
         var body = {
             items: QDBasket.items(),
+            country: COUNTRY,
             region: r ? r.id : '',
+            shippingInfo: $('f-shipinfo').value,
             customer: { name: $('f-name').value, email: $('f-email').value, phone: $('f-phone').value, note: $('f-note').value },
             address: { line1: $('f-line1').value, line2: $('f-line2').value, city: $('f-city').value, county: $('f-county').value, postcode: $('f-postcode').value },
         };
-        if (!body.region) return showError($('formError'), 'Please choose where your order is going.');
+        if (!body.country) return showError($('formError'), 'Please choose which country your order is going to.');
+        if (!body.region) return showError($('formError'), 'Please choose a delivery option.');
+        if (r.ask && r.askRequired && !body.shippingInfo.trim()) return showError($('formError'), 'Please fill in: ' + r.ask);
         if (!body.customer.name.trim()) return showError($('formError'), 'Please enter your name.');
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customer.email.trim())) return showError($('formError'), 'Please enter a valid email address.');
-        if (!r.collection && (!body.address.line1.trim() || !body.address.city.trim() || !body.address.postcode.trim())) return showError($('formError'), 'Please fill in your address: first line, town/city and postcode.');
+        if (r.type === 'delivery' && (!body.address.line1.trim() || !body.address.city.trim() || !body.address.postcode.trim())) return showError($('formError'), 'Please fill in your address: first line, town/city and postcode.');
         try { sessionStorage.setItem('qdCheckoutDetails', JSON.stringify(body)); } catch (err) {}
 
         $('continueBtn').disabled = true; $('continueBtn').textContent = 'Please wait…';
@@ -331,14 +388,13 @@
             $('continueBtn').disabled = true;
             showError($('formError'), 'Card payment on this page is coming soon. For now, please buy from our SumUp shop using the link below.');
         }
-        $('region').innerHTML = '<option value="">Choose…</option>' + SHOP.shipping.map(function (r) {
-            return '<option value="' + esc(r.id) + '">' + esc(r.name) + (r.collection ? '' : ' · from ' + gbp(r.first)) + '</option>';
-        }).join('');
+        $('otherCountry').textContent = (SHOP.texts && SHOP.texts.otherCountry) || '';
         // Fill in anything they already typed this visit
         try {
             var saved = JSON.parse(sessionStorage.getItem('qdCheckoutDetails') || 'null');
             if (saved) {
-                $('region').value = saved.region || '';
+                COUNTRY = saved.country || ''; OPTION = saved.region || '';
+                $('f-shipinfo').value = saved.shippingInfo || '';
                 ['name', 'email', 'phone', 'note'].forEach(function (k) { $('f-' + k).value = saved.customer[k] || ''; });
                 ['line1', 'line2', 'city', 'county', 'postcode'].forEach(function (k) { $('f-' + k).value = saved.address[k] || ''; });
             }
@@ -346,10 +402,11 @@
         // ?add=shia-deal adds a product (used by Buy Now links)
         var add = new URLSearchParams(location.search).get('add');
         if (add && product(add)) { QDBasket.add(add); history.replaceState(null, '', 'basket.html'); }
+        if (!SHOP.countries.some(function (c) { return c.id === COUNTRY; })) { COUNTRY = ''; OPTION = ''; }
+        renderCountries();
         renderBasket();
     }
 
-    $('region').addEventListener('change', renderTotals);
     $('detailsForm').addEventListener('submit', startCheckout);
     $('retryBtn').addEventListener('click', retryPayment);
     $('simulateBtn').addEventListener('click', simulate);
