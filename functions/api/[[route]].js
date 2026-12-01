@@ -203,6 +203,23 @@ const COURIER_STAGES = {
     delivered:        'Delivered',
 };
 const TRACK17_API = 'https://api.17track.net/track/v2.2';
+// 17TRACK's code for each courier (from their carrier list). Telling 17TRACK the courier avoids guessing wrong.
+const CARRIERS_17 = {
+    'royal mail': 11031, 'parcelforce': 11033, 'evri': 100331, 'hermes': 100331, 'dpd': 100010, 'dpd local': 100709,
+    'yodel': 100017, 'dhl': 100001, 'dhl express': 100001, 'dhl parcel': 100152, 'ups': 100002, 'fedex': 100003,
+    'usps': 21051, 'canada post': 3041, 'australia post': 1151, 'tanzania post': 20031,
+};
+function carrierCode17(name) {
+    const n = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!n) return undefined;
+    if (CARRIERS_17[n]) return CARRIERS_17[n];
+    const k = Object.keys(CARRIERS_17).sort((a, b) => b.length - a.length).find(k => n.startsWith(k));
+    return k ? CARRIERS_17[k] : undefined;
+}
+function track17Item(number, carrierName) {
+    const code = carrierCode17(carrierName);
+    return code ? { number, carrier: code } : { number };
+}
 const TRACK_REFRESH_MINS = 30;
 
 // Works out our stage from a 17TRACK status and the latest event's wording
@@ -665,12 +682,12 @@ export async function onRequest(context) {
         if (!force && t.checkedAt && Date.now() - Date.parse(t.checkedAt) < TRACK_REFRESH_MINS * 60000) return { changed: false };
         t.checkedAt = new Date().toISOString();
         if (!t.registered) {
-            try { await track17(env, '/register', [{ number: t.number }]); } catch (e) { /* already registered is fine */ }
+            try { await track17(env, '/register', [track17Item(t.number, t.carrier)]); } catch (e) { /* already registered is fine */ }
             t.registered = true;
         }
         let delivered = false, added = 0;
         try {
-            const data = await track17(env, '/gettrackinfo', [{ number: t.number }]);
+            const data = await track17(env, '/gettrackinfo', [track17Item(t.number, t.carrier)]);
             const info = data.accepted && data.accepted[0] && data.accepted[0].track_info;
             if (!info) { t.autoError = 'The courier has no updates for this tracking number yet.'; await saveOrder(o); return { changed: false, note: t.autoError }; }
             t.autoError = '';
@@ -1144,9 +1161,10 @@ export async function onRequest(context) {
             if (!autoTracking()) return json({ error: 'TRACK17_API_KEY is not set on this site.' }, 400);
             const number = cleanStr(url.searchParams.get('number'), 40).toUpperCase();
             if (!number) return json({ error: 'Add ?number=' }, 400);
+            const item = track17Item(number, url.searchParams.get('carrier'));
             let registered;
-            try { registered = await track17(env, '/register', [{ number }]); } catch (e) { registered = { error: e.message }; }
-            const data = await track17(env, '/gettrackinfo', [{ number }]);
+            try { registered = await track17(env, '/register', [item]); } catch (e) { registered = { error: e.message }; }
+            const data = await track17(env, '/gettrackinfo', [item]);
             const acc = data.accepted && data.accepted[0];
             const info = acc && acc.track_info;
             const events = info ? ((info.tracking && info.tracking.providers) || []).flatMap(p => (p.events || []).map(e => ({ ...e, provider: p.provider && p.provider.name }))) : [];
