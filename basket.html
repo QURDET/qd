@@ -9,7 +9,7 @@
     <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Shared shop styles for the basket and order tracking pages -->
-    <link rel="stylesheet" href="shop.css">
+    <link rel="stylesheet" href="shop.css?v=3">
 </head>
 <body data-no-basket-button>
     <header class="shop-top">
@@ -34,8 +34,10 @@
         <!-- Step 2: delivery + details -->
         <section class="panel" id="detailsPanel" hidden>
             <h2>Delivery</h2>
-            <p class="field-label">Which country is it going to?</p>
-            <div class="choices" id="countryChoices" role="radiogroup" aria-label="Country"></div>
+            <label class="field">
+                <span>Which country is it going to?</span>
+                <select id="countrySelect"></select>
+            </label>
             <p class="muted small" id="countryNote" hidden></p>
             <p class="muted small" id="otherCountry"></p>
 
@@ -100,7 +102,7 @@
         <p class="fallback" id="fallback" hidden>Having trouble? You can also <a id="fallbackLink" href="#" target="_blank" rel="noopener">buy from our SumUp shop</a>.</p>
     </main>
 
-    <script src="shop.js"></script>
+    <script src="shop.js?v=3"></script>
     <script>
     function toggleTheme() {
         var dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -148,8 +150,8 @@
 
     // Step 1: country buttons. Step 2: that country's delivery options.
     function renderCountries() {
-        $('countryChoices').innerHTML = SHOP.countries.map(function (c) {
-            return '<button type="button" class="choice' + (c.id === COUNTRY ? ' selected' : '') + '" role="radio" aria-checked="' + (c.id === COUNTRY) + '" onclick="pickCountry(\'' + esc(c.id) + '\')">' + esc(c.name) + '</button>';
+        $('countrySelect').innerHTML = '<option value="">Choose a country…</option>' + SHOP.countries.map(function (c) {
+            return '<option value="' + esc(c.id) + '"' + (c.id === COUNTRY ? ' selected' : '') + '>' + esc(c.name) + '</option>';
         }).join('');
         var c = SHOP.countries.find(function (x) { return x.id === COUNTRY; });
         $('countryNote').textContent = c && c.note ? c.note : '';
@@ -407,6 +409,7 @@
         renderBasket();
     }
 
+    $('countrySelect').addEventListener('change', function () { pickCountry(this.value); });
     $('detailsForm').addEventListener('submit', startCheckout);
     $('retryBtn').addEventListener('click', retryPayment);
     $('simulateBtn').addEventListener('click', simulate);
