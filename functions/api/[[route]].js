@@ -681,15 +681,26 @@ export async function onRequest(context) {
         if (!autoTracking() || !t || !t.number || !['shipped', 'delivered'].includes(o.status)) return { changed: false };
         if (!force && t.checkedAt && Date.now() - Date.parse(t.checkedAt) < TRACK_REFRESH_MINS * 60000) return { changed: false };
         t.checkedAt = new Date().toISOString();
+        let regNote = '';
         if (!t.registered) {
-            try { await track17(env, '/register', [track17Item(t.number, t.carrier)]); } catch (e) { /* already registered is fine */ }
-            t.registered = true;
+            try {
+                const reg = await track17(env, '/register', [track17Item(t.number, t.carrier)]);
+                const rej = (reg.rejected || [])[0];
+                // Accepted, or "already registered" -> we're following it. Anything else: try again next time.
+                if (!rej || /already/i.test((rej.error && rej.error.message) || '')) t.registered = true;
+                else regNote = rej.error && rej.error.message;
+            } catch (e) { regNote = e.message; }
         }
         let delivered = false, added = 0;
         try {
             const data = await track17(env, '/gettrackinfo', [track17Item(t.number, t.carrier)]);
             const info = data.accepted && data.accepted[0] && data.accepted[0].track_info;
-            if (!info) { t.autoError = 'The courier has no updates for this tracking number yet.'; await saveOrder(o); return { changed: false, note: t.autoError }; }
+            if (!info) {
+                const rej = (data.rejected || [])[0];
+                t.autoError = regNote ? '17TRACK: ' + regNote + ' Add updates by hand for now.'
+                    : rej ? '17TRACK: ' + ((rej.error && rej.error.message) || 'not tracked yet') : 'The courier has no updates for this tracking number yet.';
+                await saveOrder(o); return { changed: false, note: t.autoError };
+            }
             t.autoError = '';
             const latest = info.latest_status || {};
             const providers = (info.tracking && info.tracking.providers) || [];
