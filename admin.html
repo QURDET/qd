@@ -1244,9 +1244,9 @@
         </table></div>
         <button class="btn btn-outline btn-sm" onclick="ssAddRow('products')">+ Add product</button>
         <h4 class="shop-set-h">Countries</h4>
-        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Customers pick one of these first. The note shows under it when picked (e.g. a local collection point).</p>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Customers pick one of these first. The note shows under it when picked (e.g. a local collection point). Tick "Message only" to stop online orders for that country and just show your message instead. Links and @instagram names become clickable.</p>
         <div style="overflow-x:auto"><table class="shop-set-table">
-            <thead><tr><th>On</th><th>Code</th><th>Name customers see</th><th>Note</th><th></th></tr></thead>
+            <thead><tr><th>On</th><th>Code</th><th>Name customers see</th><th>Note / message</th><th></th></tr></thead>
             <tbody id="ss-countries"></tbody>
         </table></div>
         <button class="btn btn-outline btn-sm" onclick="ssAddRow('countries')">+ Add country</button>
@@ -2275,7 +2275,9 @@ function ssRender() {
         <td><button class="btn btn-outline btn-sm" onclick="ssRemove('products', ${i})">✕</button></td></tr>`).join('');
     document.getElementById('ss-countries').innerHTML = _shopCfg.countries.map((c, i) => `<tr data-id="${escHtml(c.id)}">
         <td>${chk(c.active !== false, 'active')}</td><td style="width:70px">${txt(c.id, 'id', 'GB')}</td><td>${txt(c.name, 'name')}</td>
-        <td>${txt(c.note, 'note', 'optional')}</td>
+        <td>${txt(c.note, 'note', 'Note under the country (optional)')}
+            <label class="ss-on" style="margin:6px 0 4px;font-size:0.78rem">${chk(c.messageOnly, 'messageOnly')} Message only: hide delivery and checkout, just show this message</label>
+            <textarea data-f="message" rows="2" placeholder="e.g. DM us on Instagram @qurandetectives to get a copy" style="width:100%;padding:6px 8px;border:1.5px solid #E8D5C4;border-radius:8px;font-family:inherit;font-size:0.82rem">${escHtml(c.message || '')}</textarea></td>
         <td><button class="btn btn-outline btn-sm" onclick="ssRemove('countries', ${i})">✕</button></td></tr>`).join('');
     const countryOpts = v => _shopCfg.countries.map(c => `<option value="${escHtml(c.id)}" ${c.id === v ? 'selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
     const typeOpts = v => [['delivery', 'Home delivery'], ['pickup', 'Locker / ParcelShop'], ['collection', 'Collection']]
@@ -2311,7 +2313,7 @@ function ssAddRow(kind) {
     ssCollect();
     const id = (kind === 'products' ? 'product-' : 'ship-') + Date.now().toString(36);
     if (kind === 'products') _shopCfg.products.push({ id, name: '', price: 0, image: '', sku: '', active: true });
-    else if (kind === 'countries') _shopCfg.countries.push({ id: '', name: '', note: '', active: true });
+    else if (kind === 'countries') _shopCfg.countries.push({ id: '', name: '', note: '', messageOnly: false, message: '', active: true });
     else _shopCfg.shipping.push({ id, country: (_shopCfg.countries[0] || {}).id || '', type: 'delivery', name: '', description: '', first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true });
     ssRender();
 }

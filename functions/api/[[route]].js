@@ -162,12 +162,13 @@ const DEFAULT_SHOP = {
           description: 'The complete Shia Deal deck with the official rules. 2-6 players.', sku: '', active: true },
     ],
     // Countries customers can choose first. note = optional text shown when it's picked.
+    // messageOnly = instead of delivery options and checkout, just show `message` (e.g. "DM us on Instagram").
     countries: [
         { id: 'GB', name: 'United Kingdom', note: '', active: true },
         { id: 'US', name: 'United States', note: 'In Orlando, Florida you can also collect a copy from Oudhmania.', active: true },
         { id: 'CA', name: 'Canada', note: '', active: true },
         { id: 'AU', name: 'Australia', note: '', active: true },
-        { id: 'TZ', name: 'Tanzania (Dar es Salaam)', note: 'You can also DM us on Instagram @qurandetectives to get a copy.', active: true },
+        { id: 'TZ', name: 'Tanzania (Dar es Salaam)', note: '', messageOnly: true, message: 'To get a copy in Dar es Salaam, send us a DM on Instagram @qurandetectives and we will sort it out for you.', active: true },
     ],
     // Delivery options for each country.
     // type: delivery (asks for an address) | pickup (locker / ParcelShop, asks which one) | collection (no address)
@@ -302,6 +303,7 @@ function priceBasket(shop, items, regionId, countryId) {
     if (!lines.length) throw new Error('Your basket is empty.');
     const country = shop.countries.find(c => c.id === countryId && c.active !== false);
     if (!country) throw new Error('Please choose which country your order is going to.');
+    if (country.messageOnly) throw new Error(country.message || "We can't take online orders for this country.");
     const region = shop.shipping.find(r => r.id === regionId && r.country === country.id && r.active !== false);
     if (!region) throw new Error('Please choose a delivery option.');
     const count = lines.reduce((s, l) => s + l.qty, 0);
@@ -1278,7 +1280,8 @@ export async function onRequest(context) {
             const shop = await readShop();
             return json({
                 products: shop.products.filter(p => p.active !== false).map(p => ({ id: p.id, name: p.name, price: money(p.price), image: p.image || '', description: p.description || '' })),
-                countries: shop.countries.filter(c => c.active !== false && shop.shipping.some(r => r.country === c.id && r.active !== false)).map(c => ({ id: c.id, name: c.name, note: c.note || '' })),
+                countries: shop.countries.filter(c => c.active !== false && (c.messageOnly || shop.shipping.some(r => r.country === c.id && r.active !== false)))
+                    .map(c => ({ id: c.id, name: c.name, note: c.note || '', messageOnly: !!c.messageOnly, message: c.messageOnly ? (c.message || '') : '' })),
                 shipping: shop.shipping.filter(r => r.active !== false).map(r => ({
                     id: r.id, country: r.country, type: r.type, name: r.name, description: r.description || '',
                     first: money(r.first), extra: money(r.extra), ask: r.ask || '', askRequired: !!r.askRequired,
@@ -1491,7 +1494,8 @@ export async function onRequest(context) {
                 description: cleanStr(p.description, 500), sku: cleanStr(p.sku, 40), active: p.active !== false,
             })).filter(p => p.id && p.name && p.price >= 0);
             const countries = (Array.isArray(b.countries) ? b.countries : []).map(c => ({
-                id: slug(c.id || c.name).toUpperCase(), name: cleanStr(c.name, 80), note: cleanStr(c.note, 300), active: c.active !== false,
+                id: slug(c.id || c.name).toUpperCase(), name: cleanStr(c.name, 80), note: cleanStr(c.note, 300),
+                messageOnly: !!c.messageOnly, message: cleanStr(c.message, 600), active: c.active !== false,
             })).filter(c => c.id && c.name);
             const TYPES = ['delivery', 'pickup', 'collection'];
             const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? cleanStr(u, 400) : '';
@@ -1502,6 +1506,7 @@ export async function onRequest(context) {
                 ask: cleanStr(r.ask, 120), askRequired: !!(r.ask && r.askRequired),
                 mapUrl: safeUrl(r.mapUrl), mapLabel: cleanStr(r.mapLabel, 60), active: r.active !== false,
             })).filter(r => r.id && r.name && countries.some(c => c.id === r.country));
+            for (const c of countries) if (c.messageOnly && !c.message) return json({ error: `Write the message to show for ${c.name}, or untick "Message only".` }, 400);
             const texts = { otherCountry: cleanStr((b.texts || {}).otherCountry, 300) };
             if (!products.length || !countries.length || !shipping.length) return json({ error: 'You need at least one product, one country and one delivery option.' }, 400);
             const ids = new Set();

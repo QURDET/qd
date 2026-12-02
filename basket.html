@@ -9,7 +9,7 @@
     <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Shared shop styles for the basket and order tracking pages -->
-    <link rel="stylesheet" href="shop.css?v=3">
+    <link rel="stylesheet" href="shop.css?v=4">
 </head>
 <body data-no-basket-button>
     <header class="shop-top">
@@ -39,6 +39,7 @@
                 <select id="countrySelect"></select>
             </label>
             <p class="muted small" id="countryNote" hidden></p>
+            <div class="country-message" id="countryMessage" hidden></div>
             <p class="muted small" id="otherCountry"></p>
 
             <div id="optionsWrap" hidden>
@@ -52,7 +53,7 @@
 
             <div class="totals" id="totals"></div>
 
-            <h2>Your details</h2>
+            <h2 id="detailsHeading">Your details</h2>
             <form id="detailsForm" novalidate>
                 <div class="grid2">
                     <label class="field"><span>Full name</span><input id="f-name" autocomplete="name" required maxlength="100"></label>
@@ -102,7 +103,7 @@
         <p class="fallback" id="fallback" hidden>Having trouble? You can also <a id="fallbackLink" href="#" target="_blank" rel="noopener">buy from our SumUp shop</a>.</p>
     </main>
 
-    <script src="shop.js?v=3"></script>
+    <script src="shop.js?v=4"></script>
     <script>
     function toggleTheme() {
         var dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -156,8 +157,13 @@
         var c = SHOP.countries.find(function (x) { return x.id === COUNTRY; });
         $('countryNote').textContent = c && c.note ? c.note : '';
         $('countryNote').hidden = !(c && c.note);
-        var opts = SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
-        $('optionsWrap').hidden = !COUNTRY;
+        // "Message only" countries: show the message and hide the rest of the checkout
+        var msgOnly = !!(c && c.messageOnly);
+        $('countryMessage').hidden = !msgOnly;
+        $('countryMessage').innerHTML = msgOnly ? linkify(c.message) : '';
+        $('totals').hidden = msgOnly; $('detailsForm').hidden = msgOnly; $('detailsHeading').hidden = msgOnly;
+        var opts = msgOnly ? [] : SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
+        $('optionsWrap').hidden = !COUNTRY || msgOnly;
         $('shipOptions').innerHTML = opts.map(function (r) {
             var t = totalsFor(r);
             return '<label class="ship-option' + (r.id === OPTION ? ' selected' : '') + '"><input type="radio" name="shipopt" value="' + esc(r.id) + '"' + (r.id === OPTION ? ' checked' : '') + ' onchange="pickOption(this.value)">' +
@@ -173,6 +179,12 @@
         var type = r ? r.type : '';
         $('addressFields').hidden = type !== 'delivery';
         $('collectNote').hidden = type !== 'collection';
+    }
+    // Plain text with web links and @instagram handles made clickable
+    function linkify(text) {
+        return esc(text).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') + '</a>'; })
+            .replace(/(^|\s)@([A-Za-z0-9._]{2,30})/g, function (m, pre, h) { return pre + '<a href="https://www.instagram.com/' + h + '/" target="_blank" rel="noopener">@' + h + '</a>'; })
+            .replace(/\n/g, '<br>');
     }
     function totalsFor(r) { var count = QDBasket.count() || 1; return r.first + r.extra * (count - 1); }
     function pickCountry(id) {
