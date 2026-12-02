@@ -1258,6 +1258,11 @@
 
         <h4 class="shop-set-h">Other wording</h4>
         <div class="form-group"><label>Text under the countries</label><input type="text" id="ss-other-country" maxlength="300"></div>
+        <h4 class="shop-set-h">Apple Pay &amp; Google Pay</h4>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Both show inside the card form once they're switched on in your SumUp dashboard (Settings → For developers → Payment wallets). Leave these empty until then.</p>
+        <div class="form-group"><label>Google Pay merchant ID (from Google Pay &amp; Wallet Console, starts with BCR2DN…)</label><input type="text" id="ss-gpay-id" maxlength="60"></div>
+        <div class="form-group"><label>Name shown in Google Pay</label><input type="text" id="ss-gpay-name" maxlength="80" placeholder="Qur'an Detectives"></div>
+        <div class="form-group"><label>Apple Pay domain file (open the file SumUp gives you and paste everything in it)</label><textarea id="ss-apple-file" rows="3" style="width:100%;font-family:monospace;font-size:0.72rem"></textarea></div>
         <p style="font-size:0.78rem;color:#9B7B6E;margin-top:12px">"Stock SKU" links a product to a row in your inventory, so paid orders take it off stock.</p>
         <div class="modal-actions">
             <button class="btn btn-outline" onclick="closeModal('shop-settings-modal')">Cancel</button>
@@ -2299,6 +2304,10 @@ function ssRender() {
         <div class="ss-row">${txt(r.mapUrl, 'mapUrl', 'Map link (optional), https://…')}${txt(r.mapLabel, 'mapLabel', 'Map button text, e.g. Find a locker')}</div>
     </div>`; }).join('');
     document.getElementById('ss-other-country').value = (_shopCfg.texts && _shopCfg.texts.otherCountry) || '';
+    const wl = _shopCfg.wallets || {};
+    document.getElementById('ss-gpay-id').value = wl.googlePayMerchantId || '';
+    document.getElementById('ss-gpay-name').value = wl.googlePayMerchantName || '';
+    document.getElementById('ss-apple-file').value = wl.appleDomainFile || '';
 }
 function ssCollect() {
     const readEl = (el, o) => { el.querySelectorAll('[data-f]').forEach(x => { o[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.type === 'number' ? Number(x.value) : x.value; }); return o; };
@@ -2308,6 +2317,7 @@ function ssCollect() {
     document.querySelectorAll('#ss-shipping .ss-ship').forEach(el => { ship[+el.dataset.i] = readEl(el, { id: el.dataset.id }); });
     _shopCfg.shipping = ship;
     _shopCfg.texts = { otherCountry: document.getElementById('ss-other-country').value };
+    _shopCfg.wallets = { googlePayMerchantId: document.getElementById('ss-gpay-id').value.trim(), googlePayMerchantName: document.getElementById('ss-gpay-name').value.trim(), appleDomainFile: document.getElementById('ss-apple-file').value.trim() };
 }
 function ssAddRow(kind) {
     ssCollect();

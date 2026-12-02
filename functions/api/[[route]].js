@@ -570,6 +570,7 @@ export async function onRequest(context) {
         // Dec 2026: Birmingham collection stopped
         s.shipping = s.shipping.filter(r => r.id !== 'GB-BIRMINGHAM');
         s.texts = { ...DEFAULT_SHOP.texts, ...(s.texts || {}) };
+        s.wallets = { googlePayMerchantId: '', googlePayMerchantName: '', appleDomainFile: '', ...(s.wallets || {}) };
         return s;
     }
     async function readOrder(id) {
@@ -1350,7 +1351,9 @@ export async function onRequest(context) {
             if (!paymentsReady()) return json({ error: 'Card payment is not switched on yet.' }, 503);
             await settleOrder(o);
             if (o.status !== 'awaiting_payment') return json({ paid: true, order: publicOrder(o) });
-            return json({ checkoutId: await startPayment(o), total: o.total });
+            const wl = (await readShop()).wallets;
+            const googlePay = wl.googlePayMerchantId ? { merchantId: wl.googlePayMerchantId, merchantName: wl.googlePayMerchantName || "Qur'an Detectives" } : null;
+            return json({ checkoutId: await startPayment(o), total: o.total, googlePay });
         }
 
         // POST /api/shop/confirm — called after the card widget finishes; checks with SumUp
@@ -1511,11 +1514,17 @@ export async function onRequest(context) {
             })).filter(r => r.id && r.name && countries.some(c => c.id === r.country));
             for (const c of countries) if (c.messageOnly && !c.message) return json({ error: `Write the message to show for ${c.name}, or untick "Message only".` }, 400);
             const texts = { otherCountry: cleanStr((b.texts || {}).otherCountry, 300) };
+            const w = b.wallets || {};
+            const appleFile = String(w.appleDomainFile || '').trim();
+            if (appleFile.length > 40000 || /[<>]/.test(appleFile)) return json({ error: 'That Apple Pay domain file doesn\'t look right. Paste the whole file exactly as SumUp gave it.' }, 400);
+            const gpayId = cleanStr(w.googlePayMerchantId, 60);
+            if (gpayId && !/^[A-Za-z0-9_-]+$/.test(gpayId)) return json({ error: 'The Google Pay merchant ID should be letters and numbers only (it starts with BCR2DN…).' }, 400);
+            const wallets = { googlePayMerchantId: gpayId, googlePayMerchantName: cleanStr(w.googlePayMerchantName, 80), appleDomainFile: appleFile };
             if (!products.length || !countries.length || !shipping.length) return json({ error: 'You need at least one product, one country and one delivery option.' }, 400);
             const ids = new Set();
             for (const r of shipping) { if (ids.has(r.id)) return json({ error: 'Two delivery options have the same ID: ' + r.id }, 400); ids.add(r.id); }
-            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts }));
-            return json({ products, countries, shipping, texts });
+            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts, wallets }));
+            return json({ products, countries, shipping, texts, wallets });
         }
 
         // GET /api/inventory
