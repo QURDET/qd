@@ -9,7 +9,7 @@
     <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Shared shop styles for the basket and order tracking pages -->
-    <link rel="stylesheet" href="shop.css?v=4">
+    <link rel="stylesheet" href="shop.css?v=5">
 </head>
 <body data-no-basket-button>
     <header class="shop-top">
@@ -74,6 +74,11 @@
                 <p class="form-error" id="formError" hidden></p>
                 <button type="submit" class="btn-primary" id="continueBtn">Continue to payment</button>
             </form>
+            <!-- Live site before SumUp card payments are switched on -->
+            <div class="country-message" id="liveFallback" hidden>
+                <p style="margin-bottom:12px">Card payment on our website is coming soon. For now, please order through our SumUp shop.</p>
+                <a class="btn-primary" id="liveFallbackLink" href="#" target="_blank" rel="noopener">Buy on our SumUp shop</a>
+            </div>
         </section>
 
         <!-- Step 3: pay on this page with SumUp -->
@@ -103,7 +108,7 @@
         <p class="fallback" id="fallback" hidden>Having trouble? You can also <a id="fallbackLink" href="#" target="_blank" rel="noopener">buy from our SumUp shop</a>.</p>
     </main>
 
-    <script src="shop.js?v=4"></script>
+    <script src="shop.js?v=5"></script>
     <script>
     function toggleTheme() {
         var dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -146,7 +151,7 @@
     function lines() {
         return QDBasket.items().map(function (i) { var p = product(i.id); return p ? { p: p, qty: i.qty } : null; }).filter(Boolean);
     }
-    var COUNTRY = '', OPTION = '';
+    var COUNTRY = '', OPTION = '', LIVE_FALLBACK = false;
     function region() { return SHOP.shipping.find(function (r) { return r.id === OPTION && r.country === COUNTRY; }); }
 
     // Step 1: country buttons. Step 2: that country's delivery options.
@@ -161,7 +166,8 @@
         var msgOnly = !!(c && c.messageOnly);
         $('countryMessage').hidden = !msgOnly;
         $('countryMessage').innerHTML = msgOnly ? linkify(c.message) : '';
-        $('totals').hidden = msgOnly; $('detailsForm').hidden = msgOnly; $('detailsHeading').hidden = msgOnly;
+        $('totals').hidden = msgOnly; $('detailsForm').hidden = msgOnly || LIVE_FALLBACK; $('detailsHeading').hidden = msgOnly || LIVE_FALLBACK;
+        $('liveFallback').hidden = msgOnly || !LIVE_FALLBACK;
         var opts = msgOnly ? [] : SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
         $('optionsWrap').hidden = !COUNTRY || msgOnly;
         $('shipOptions').innerHTML = opts.map(function (r) {
@@ -398,9 +404,8 @@
         }
         if (!SHOP.paymentsReady && !SHOP.staging && !ADMIN) {
             // Live site before SumUp keys are added: send people to the SumUp shop
-            $('fallback').hidden = false;
-            $('continueBtn').disabled = true;
-            showError($('formError'), 'Card payment on this page is coming soon. For now, please buy from our SumUp shop using the link below.');
+            LIVE_FALLBACK = true;
+            $('liveFallbackLink').href = SHOP.fallbackUrl;
         }
         $('otherCountry').textContent = (SHOP.texts && SHOP.texts.otherCountry) || '';
         // Fill in anything they already typed this visit

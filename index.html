@@ -251,6 +251,11 @@
             transform: translateY(-2px);
             box-shadow: 0 12px 30px rgba(220, 39, 67, 0.35);
         }
+        /* Track-your-order banner: same shape as the Instagram one, in gold */
+        .track-banner { background: linear-gradient(90deg, #c88c1e, #f5c430) !important; color: #fff; }
+        .track-banner:hover { box-shadow: 0 12px 30px rgba(200, 140, 30, 0.35); }
+        .track-banner .ig-icon { font-size: 1.5rem; }
+        [data-theme="dark"] .track-banner { background: linear-gradient(90deg, #a06a10, #c47f0a) !important; }
         .ig-icon {
             display: inline-flex;
             align-items: center;
@@ -388,6 +393,7 @@
         </button>
         <ul class="nav-links" id="navLinks">
             <li><a href="shiadeal.html">Shia Deal</a></li>
+            <li><a href="track.html">Track Order</a></li>
             <li><a href="instagram.html">Instagram</a></li>
             <li><a href="contactus.html">Contact</a></li>
             <li><button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">🌙</button></li>
@@ -415,6 +421,16 @@
         </div>
     </section>
 
+    <!-- ── Track your order: quick link to the order tracking page ── -->
+    <a href="track.html" class="ig-banner track-banner">
+        <span class="ig-icon" aria-hidden="true">📦</span>
+        <span class="ig-text">
+            <strong>Track your order</strong>
+            <span class="ig-sub">Enter your order number and email to see where your order is.</span>
+        </span>
+        <span class="ig-cta">Track →</span>
+    </a>
+
     <!-- ── Instagram callout: follow us for updates ── -->
     <a href="https://www.instagram.com/qurandetectives/" target="_blank" rel="noopener noreferrer" class="ig-banner">
         <span class="ig-icon" aria-hidden="true">
@@ -438,6 +454,8 @@
             <img src="madewithcode.jpg" alt="madewithcode" style="width:22px;height:22px;border-radius:50%;object-fit:cover;">
             Website designed by <span style="font-weight:600;">madewithcode</span>
         </a>
+        <br>
+        <a href="track.html" style="display:inline-block;margin-top:10px;color:inherit;font-size:0.85rem;font-weight:600;">Track your order</a>
         <br>
         <a href="admin.html" style="display:inline-block;margin-top:12px;padding:7px 18px;background:#3B2417;color:#fff;border-radius:8px;font-family:'Poppins',sans-serif;font-size:0.8rem;font-weight:600;text-decoration:none;opacity:0.7;transition:opacity 0.2s;" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=0.7">Staff</a>
     </footer>
