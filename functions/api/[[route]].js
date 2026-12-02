@@ -188,7 +188,7 @@ const DEFAULT_SHOP = {
     ],
     // Other checkout wording
     texts: {
-        otherCountry: 'Ordering from another country? Email us at qurandetectives@gmail.com',
+        otherCountry: 'Ordering from another country? Email us at enquiries@qurandetectives.co.uk',
     },
 };
 // What customers see for each order status
