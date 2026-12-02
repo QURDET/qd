@@ -119,6 +119,7 @@
     if (document.documentElement.getAttribute('data-theme') === 'dark') document.getElementById('theme-toggle').textContent = '☀️';
 
     var SHOP = null;          // products, shipping, settings from /api/shop
+    var GOOGLE_PAY = null;    // { merchantId, merchantName } when Google Pay is set up in admin
     var ORDER = null;         // { orderId, key, total } once the order is saved
     var card = null;          // the mounted SumUp widget
     var ADMIN = null;         // { name, token } when a signed-in admin is placing a test order
@@ -298,7 +299,7 @@
             $('simulateBox').hidden = false;
             if (ADMIN) $('simulateText').innerHTML = '<strong>Admin test order (' + esc(ADMIN.name) + '):</strong> only signed-in admins see this. Press the button to mark this order as paid without charging a card. It\'s tagged TEST, emails say [TEST], and stock isn\'t changed.' + (data.checkoutId ? ' Or pay for real with the card form above.' : '');
         }
-        if (data.checkoutId) mountCard(data.checkoutId);
+        if (data.checkoutId) (GOOGLE_PAY = data.googlePay || null, mountCard(data.checkoutId));
     }
 
     // Loads SumUp's card form script once, then shows the card form for this checkout
@@ -323,6 +324,7 @@
             checkoutId: checkoutId,
             locale: 'en-GB',
             email: ORDER.email,
+            googlePay: GOOGLE_PAY || undefined,
             onResponse: function (type, body) {
                 if (type === 'success' || type === 'error') confirmPayment();
                 else if (type === 'fail') { showError($('payError'), 'The payment was cancelled or timed out. You have not been charged.'); $('retryBtn').hidden = false; }
@@ -352,7 +354,7 @@
         var data = await res.json().catch(function () { return {}; });
         if (data.paid || res.status === 409) return finished();
         if (!res.ok) { showError($('payError'), data.error || 'Something went wrong.'); $('retryBtn').hidden = false; $('fallback').hidden = false; return; }
-        mountCard(data.checkoutId);
+        (GOOGLE_PAY = data.googlePay || null, mountCard(data.checkoutId));
     }
 
     async function simulate() {
