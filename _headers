@@ -1,0 +1,3 @@
+# Keep the staging site out of Google. Live (qurandetectives.co.uk) is not affected.
+https://staging.qurandetectives.co.uk/*
+  X-Robots-Tag: noindex, nofollow

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script>(function(){var s=localStorage.getItem('qdTheme');if(s==='dark'||(s===null&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.setAttribute('data-theme','dark');}());</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Track Your Order - Qur'an Detectives</title>
+    <meta name="description" content="Check the status of your Qur'an Detectives order.">
+    <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="shop.css?v=5">
+</head>
+<body>
+    <header class="shop-top">
+        <a href="shiadeal.html" class="shop-back">&#8592; Shia Deal</a>
+        <a href="index.html" class="shop-brand"><img src="qdlogo.jpg" alt=""> <span>Qur'an Detectives</span></a>
+        <div class="shop-top-right">
+            <a href="basket.html" class="shop-link">Basket</a>
+            <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Dark / light mode">🌙</button>
+        </div>
+    </header>
+
+    <main class="shop-main">
+        <section class="panel" id="lookupPanel">
+            <h1>Track your order</h1>
+            <p class="muted" style="margin-bottom:16px">Enter the order number from your confirmation email (it starts with QD-) and the email address you ordered with.</p>
+            <form id="lookupForm" novalidate>
+                <div class="grid2">
+                    <label class="field"><span>Order number</span><input id="t-order" placeholder="QD-ABC123" autocomplete="off" maxlength="12" required></label>
+                    <label class="field"><span>Email</span><input id="t-email" type="email" autocomplete="email" maxlength="200" required></label>
+                </div>
+                <p class="form-error" id="lookupError" hidden></p>
+                <button type="submit" class="btn-primary" id="lookupBtn">Find my order</button>
+            </form>
+        </section>
+
+        <section class="panel" id="orderPanel" hidden></section>
+        <p class="fallback">Questions about your order? <a href="contactus.html">Contact us</a>.</p>
+    </main>
+
+    <script src="shop.js?v=5"></script>
+    <script>
+    function toggleTheme() {
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        if (dark) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', 'dark');
+        try { localStorage.setItem('qdTheme', dark ? 'light' : 'dark'); } catch (e) {}
+        document.getElementById('theme-toggle').textContent = dark ? '🌙' : '☀️';
+    }
+    if (document.documentElement.getAttribute('data-theme') === 'dark') document.getElementById('theme-toggle').textContent = '☀️';
+
+    var $ = function (id) { return document.getElementById(id); };
+    var gbp = function (n) { return '£' + Number(n).toFixed(2); };
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function when(iso) { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+
+    // The progress bar steps for delivery and for collection orders
+    var DELIVERY_STEPS = [['paid', 'Received'], ['processing', 'Preparing'], ['packed', 'Packed'], ['shipped', 'Shipped'], ['delivered', 'Delivered']];
+    var COLLECT_STEPS  = [['paid', 'Received'], ['processing', 'Preparing'], ['ready_to_collect', 'Ready'], ['collected', 'Collected']];
+
+    function render(o) {
+        var steps = o.collection ? COLLECT_STEPS : DELIVERY_STEPS;
+        var keys = steps.map(function (s) { return s[0]; });
+        var reached = keys.indexOf(o.status);
+        if (o.status === 'packed' && o.collection) reached = 1;
+        var stopped = ['cancelled', 'refunded', 'awaiting_payment'].indexOf(o.status) >= 0;
+        var bar = stopped ? '' : '<div class="steps">' + steps.map(function (s, i) {
+            return '<div class="step' + (i <= reached ? ' done-step' : '') + '"><div class="dot">' + (i <= reached ? '✓' : '') + '</div>' + s[1] + '</div>';
+        }).join('') + '</div>';
+
+        var t = o.tracking;
+        // Courier progress once it's shipped: with courier -> hub -> local office -> out for delivery -> delivered
+        var COURIER_STEPS = [['with_courier', 'With courier'], ['at_hub', 'At hub'], ['at_local_office', 'Local office'], ['out_for_delivery', 'Out for delivery'], ['delivered', 'Delivered']];
+        var courier = '';
+        if (!o.collection && t && (o.status === 'shipped' || o.status === 'delivered')) {
+            var order = { label_created: 0, with_courier: 0, in_transit: 0, at_hub: 1, customs: 1, at_local_office: 2, attempted: 3, out_for_delivery: 3, ready_for_pickup: 3, delivered: 4, exception: -1 };
+            var furthest = 0;
+            (t.events || []).forEach(function (e) { if (order[e.stage] > furthest) furthest = order[e.stage]; });
+            if (o.status === 'delivered') furthest = 4;
+            courier = '<div class="courier-box"><div class="courier-now">' +
+                (t.stageLabel ? esc(t.stageLabel) : 'Your parcel is with the courier') + '</div>' +
+                '<div class="steps steps-small">' + COURIER_STEPS.map(function (s, i) {
+                    return '<div class="step' + (i <= furthest ? ' done-step' : '') + '"><div class="dot">' + (i <= furthest ? '✓' : '') + '</div>' + s[1] + '</div>';
+                }).join('') + '</div>' +
+                ((t.events || []).length ? '<ul class="history">' + t.events.slice().reverse().map(function (e) {
+                    return '<li><div><strong>' + esc(e.label) + '</strong>' + (e.location ? ', ' + esc(e.location) : '') + '</div>' + (e.message ? '<div class="small">' + esc(e.message) + '</div>' : '') + '<div class="when">' + when(e.at) + '</div></li>';
+                }).join('') + '</ul>' : '') + '</div>';
+        }
+        var tracking = t && (t.number || t.url) ? '<h2>Parcel tracking</h2><dl class="kv">' +
+            (t.carrier ? '<dt>Courier</dt><dd>' + esc(t.carrier) + '</dd>' : '') +
+            (t.number ? '<dt>Tracking number</dt><dd><strong>' + esc(t.number) + '</strong></dd>' : '') + '</dl>' +
+            (t.url ? '<a class="btn-secondary" href="' + esc(t.url) + '" target="_blank" rel="noopener">Track the parcel with the courier</a>' : '') : '';
+
+        var history = (o.history || []).slice().reverse().map(function (h) {
+            return '<li><div><strong>' + esc(h.label) + '</strong></div>' + (h.message ? '<div>' + esc(h.message) + '</div>' : '') + '<div class="when">' + when(h.at) + '</div></li>';
+        }).join('');
+
+        var note = o.status === 'awaiting_payment' ? '<p class="banner banner-test">We haven\'t received payment for this order yet. If you paid, it can take a minute to show here.</p>'
+                 : o.status === 'cancelled' ? '<p class="banner banner-test">This order was cancelled. <a href="contactus.html">Contact us</a> if you have questions.</p>' : '';
+
+        $('orderPanel').innerHTML =
+            '<h1>Order ' + esc(o.id) + '</h1>' +
+            '<p>Status: <span class="status-pill">' + esc(o.statusLabel) + '</span></p>' + note + bar + courier + tracking +
+            '<h2 style="margin-top:22px">Your order</h2>' +
+            '<div class="totals">' + o.items.map(function (i) { return '<div><span>' + i.qty + ' × ' + esc(i.name) + '</span><span>' + gbp(i.price * i.qty) + '</span></div>'; }).join('') +
+            '<div><span>' + (o.collection ? 'Collection' : 'Shipping') + ' (' + esc(o.region) + ')</span><span>' + (o.shipping ? gbp(o.shipping) : 'Free') + '</span></div>' +
+            '<div class="grand"><span>Total</span><span>' + gbp(o.total) + '</span></div></div>' +
+            '<p class="muted small">Ordered ' + when(o.createdAt) + (o.collection ? '' : o.shipType === 'pickup' ? ' · Sending to ' + esc(o.region) : ' · Delivering to ' + esc([o.city, o.country].filter(Boolean).join(', '))) + '</p>' +
+            (history ? '<h2 style="margin-top:22px">Updates</h2><ul class="history">' + history + '</ul>' : '') +
+            '<button class="btn-link" onclick="lookAgain()">Look up another order</button>';
+        $('orderPanel').hidden = false;
+        $('lookupPanel').hidden = true;
+    }
+
+    function lookAgain() {
+        $('orderPanel').hidden = true; $('lookupPanel').hidden = false;
+        history.replaceState(null, '', 'track.html');
+    }
+
+    async function lookup(body) {
+        $('lookupError').hidden = true;
+        $('lookupBtn').disabled = true;
+        try {
+            var res = await fetch('/api/shop/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            var data = await res.json().catch(function () { return {}; });
+            if (!res.ok) { $('lookupError').textContent = data.error || 'Something went wrong. Please try again.'; $('lookupError').hidden = false; $('lookupPanel').hidden = false; return; }
+            render(data.order);
+            history.replaceState(null, '', 'track.html?order=' + encodeURIComponent(data.order.id) + '&key=' + encodeURIComponent(data.key));
+        } catch (e) {
+            $('lookupError').textContent = 'Could not reach our server. Please check your connection.'; $('lookupError').hidden = false;
+        } finally { $('lookupBtn').disabled = false; }
+    }
+
+    $('lookupForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var id = $('t-order').value.trim(), email = $('t-email').value.trim();
+        if (!id || !email) { $('lookupError').textContent = 'Please enter your order number and email.'; $('lookupError').hidden = false; return; }
+        lookup({ orderId: id, email: email });
+    });
+
+    // Opened from the link in an order email: track.html?order=QD-XXXXXX&key=...
+    (function () {
+        var q = new URLSearchParams(location.search);
+        if (q.get('order')) $('t-order').value = q.get('order');
+        if (q.get('order') && q.get('key')) { $('lookupPanel').hidden = true; lookup({ orderId: q.get('order'), key: q.get('key') }); }
+    })();
+    </script>
+</body>
+</html>

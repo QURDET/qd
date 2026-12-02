@@ -107,6 +107,8 @@ function buildEmail(bodyText, opts = {}) {
 
 async function sendEmail(env, msg) {
     if (!env.RESEND_API_KEY) throw new Error('Email is not set up yet — RESEND_API_KEY is missing in Cloudflare.');
+    // On the staging site, mark every email so nobody mistakes a test for a real one
+    if (env.SITE_ENV === 'staging') msg = { ...msg, subject: '[STAGING] ' + (msg.subject || '') };
     const r = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -146,6 +148,217 @@ function addrList(v) {
 }
 
 const INBOX_MAX = 1000;
+
+// ── Shop: basket checkout, paid on-site through SumUp's Payment Widget ──
+// Needs two Cloudflare secrets: SUMUP_API_KEY and SUMUP_MERCHANT_CODE.
+// Use a SumUp *sandbox* merchant's key and code on staging, and the real ones on live.
+const SUMUP_API      = 'https://api.sumup.com/v0.1';
+const SHOP_CURRENCY  = 'GBP';
+const SHOP_FALLBACK  = 'https://quran-detectives.sumupstore.com/product/shia-deal';
+const ORDERS_MAX     = 3000;
+const DEFAULT_SHOP = {
+    products: [
+        { id: 'shia-deal', name: 'Shia Deal Card Game', price: 25, image: 'whats-in-box.jpeg',
+          description: 'The complete Shia Deal deck with the official rules. 2-6 players.', sku: '', active: true },
+    ],
+    // Countries customers can choose first. note = optional text shown when it's picked.
+    // messageOnly = instead of delivery options and checkout, just show `message` (e.g. "DM us on Instagram").
+    countries: [
+        { id: 'GB', name: 'United Kingdom', note: '', active: true },
+        { id: 'US', name: 'United States', note: 'In Orlando, Florida you can also collect a copy from Oudhmania.', active: true },
+        { id: 'CA', name: 'Canada', note: '', active: true },
+        { id: 'AU', name: 'Australia', note: '', active: true },
+        { id: 'TZ', name: 'Tanzania (Dar es Salaam)', note: '', messageOnly: true, message: 'To get a copy in Dar es Salaam, send us a DM on Instagram @qurandetectives and we will sort it out for you.', active: true },
+    ],
+    // Delivery options for each country.
+    // type: delivery (asks for an address) | pickup (locker / ParcelShop, asks which one) | collection (no address)
+    // first = price for the first item, extra = for each item after that.
+    // ask = label of an extra text box (empty = none); askRequired = must be filled in.
+    // mapUrl / mapLabel = a button that opens a map to find a locker or shop.
+    shipping: [
+        { id: 'GB-HOME', country: 'GB', type: 'delivery', name: 'Home delivery (Royal Mail Tracked 48)', description: 'Usually 2-3 working days.', first: 3.99, extra: 1.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'GB-EVRI', country: 'GB', type: 'pickup', name: 'Evri ParcelShop or locker', description: 'Collect from a shop or locker near you.', first: 3.49, extra: 1.00, ask: 'Which ParcelShop or locker? (name and address)', askRequired: true, mapUrl: 'https://www.evri.com/find-a-parcelshop', mapLabel: 'Find a ParcelShop or locker', active: true },
+        { id: 'GB-INPOST', country: 'GB', type: 'pickup', name: 'InPost locker', description: 'Pick up from a 24/7 locker.', first: 3.49, extra: 1.00, ask: 'Which locker? (locker ID or address)', askRequired: true, mapUrl: 'https://inpost.co.uk/lockers/', mapLabel: 'Find a locker', active: true },
+        { id: 'GB-STANMORE', country: 'GB', type: 'collection', name: 'Collect from Stanmore', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'GB-BIRMINGHAM', country: 'GB', type: 'collection', name: 'Collect from Birmingham', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'US-HOME', country: 'US', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'CA-HOME', country: 'CA', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'AU-HOME', country: 'AU', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-14 working days.', first: 14.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+        { id: 'TZ-HOME', country: 'TZ', type: 'delivery', name: 'Delivery in Dar es Salaam', description: '', first: 14.99, extra: 3.00, ask: 'Directions for the driver (landmark, building, floor)', askRequired: false, mapUrl: '', mapLabel: '', active: true },
+    ],
+    // Other checkout wording
+    texts: {
+        otherCountry: 'Ordering from another country? Email us at qurandetectives@gmail.com',
+    },
+};
+// What customers see for each order status
+const ORDER_STATUSES = {
+    awaiting_payment: 'Awaiting payment',
+    paid:             'Order received',
+    processing:       'Being prepared',
+    packed:           'Packed',
+    ready_to_collect: 'Ready to collect',
+    shipped:          'Shipped',
+    delivered:        'Delivered',
+    collected:        'Collected',
+    cancelled:        'Cancelled',
+    refunded:         'Refunded',
+};
+
+// ── Courier progress after an order is shipped ──
+// Staff can set these by hand. With a 17TRACK API key (secret TRACK17_API_KEY) they also update
+// automatically from the courier: 17TRACK covers Royal Mail, Parcelforce, Evri, DPD, DHL, UPS, FedEx,
+// USPS, Canada Post, Australia Post, Tanzania Posts and many more with one key.
+const COURIER_STAGES = {
+    label_created:    'Label created, waiting for the courier to collect',
+    with_courier:     'With the courier',
+    in_transit:       'In transit',
+    at_hub:           'At a sorting hub',
+    customs:          'In customs',
+    at_local_office:  'At the local delivery office',
+    out_for_delivery: 'Out for delivery',
+    ready_for_pickup: 'Ready to collect from a pickup point',
+    attempted:        'Delivery attempted',
+    exception:        'Delayed – the courier has a problem with it',
+    delivered:        'Delivered',
+};
+const TRACK17_API = 'https://api.17track.net/track/v2.2';
+// 17TRACK's code for each courier (from their carrier list). Telling 17TRACK the courier avoids guessing wrong.
+const CARRIERS_17 = {
+    'royal mail': 11031, 'parcelforce': 11033, 'evri': 100331, 'hermes': 100331, 'dpd': 100010, 'dpd local': 100709,
+    'yodel': 100017, 'dhl': 100001, 'dhl express': 100001, 'dhl parcel': 100152, 'ups': 100002, 'fedex': 100003,
+    'usps': 21051, 'canada post': 3041, 'australia post': 1151, 'tanzania post': 20031,
+};
+function carrierCode17(name) {
+    const n = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!n) return undefined;
+    if (CARRIERS_17[n]) return CARRIERS_17[n];
+    const k = Object.keys(CARRIERS_17).sort((a, b) => b.length - a.length).find(k => n.startsWith(k));
+    return k ? CARRIERS_17[k] : undefined;
+}
+function track17Item(number, carrierName) {
+    const code = carrierCode17(carrierName);
+    return code ? { number, carrier: code } : { number };
+}
+const TRACK_REFRESH_MINS = 30;
+
+// Works out our stage from a 17TRACK status and the latest event's wording
+function stageFrom17(status, subStatus, text) {
+    const t = String(text || '').toLowerCase();
+    switch (status) {
+        case 'Delivered':          return 'delivered';
+        case 'OutForDelivery':     return 'out_for_delivery';
+        case 'AvailableForPickup': return 'ready_for_pickup';
+        case 'DeliveryFailure':    return 'attempted';
+        case 'Exception':
+        case 'Expired':            return 'exception';
+        case 'InfoReceived':       return 'label_created';
+        case 'InTransit':
+            if (/custom/.test(t)) return 'customs';
+            if (/sender/.test(t)) return /collected|picked up|received/.test(t) ? 'with_courier' : 'at_hub';
+            if (/delivery office|local depot|delivery depot|delivery unit/.test(t)) return 'at_local_office';
+            if (/out for delivery|will be delivered[^.]*today|with your driver|on (its|it's) way to you/.test(t)) return 'out_for_delivery';
+            if (/hub|sort|mail centre|mail center|facility|processing|depot|warehouse/.test(t)) return 'at_hub';
+            if (subStatus === 'InTransit_PickedUp' || /collected|picked up|accepted|received/.test(t)) return 'with_courier';
+            return 'in_transit';
+        default: return '';
+    }
+}
+
+async function track17(env, path, body) {
+    const r = await fetch(TRACK17_API + path, {
+        method: 'POST',
+        headers: { '17token': env.TRACK17_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || (data.code !== undefined && data.code !== 0)) throw new Error((data.data && data.data.errors && data.data.errors[0] && data.data.errors[0].message) || data.message || ('17TRACK error ' + r.status));
+    return data.data || {};
+}
+
+const money = n => Math.round(Number(n) * 100) / 100;
+const fmtGBP = n => '£' + money(n).toFixed(2);
+
+function newOrderId() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    return 'QD-' + Array.from(bytes, b => abc[b % abc.length]).join('');
+}
+function newKey() { return crypto.randomUUID().replace(/-/g, ''); }
+
+function cleanStr(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }
+
+// Prices + shipping are always worked out here from the saved shop settings,
+// never trusted from the browser
+function priceBasket(shop, items, regionId, countryId) {
+    const lines = [];
+    for (const it of (Array.isArray(items) ? items : [])) {
+        const p = shop.products.find(x => x.id === it.id && x.active !== false);
+        const qty = Math.floor(Number(it.qty));
+        if (!p || !(qty > 0)) continue;
+        if (qty > 20) throw new Error('For more than 20 of one item, please contact us.');
+        const existing = lines.find(l => l.id === p.id);
+        if (existing) existing.qty += qty; else lines.push({ id: p.id, name: p.name, price: money(p.price), qty, sku: p.sku || '' });
+    }
+    if (!lines.length) throw new Error('Your basket is empty.');
+    const country = shop.countries.find(c => c.id === countryId && c.active !== false);
+    if (!country) throw new Error('Please choose which country your order is going to.');
+    if (country.messageOnly) throw new Error(country.message || "We can't take online orders for this country.");
+    const region = shop.shipping.find(r => r.id === regionId && r.country === country.id && r.active !== false);
+    if (!region) throw new Error('Please choose a delivery option.');
+    const count = lines.reduce((s, l) => s + l.qty, 0);
+    const subtotal = money(lines.reduce((s, l) => s + l.price * l.qty, 0));
+    const shipping = money(Number(region.first || 0) + Number(region.extra || 0) * (count - 1));
+    return { lines, region, country, subtotal, shipping, total: money(subtotal + shipping) };
+}
+
+async function sumupFetch(env, path, opts = {}) {
+    const r = await fetch(SUMUP_API + path, {
+        ...opts,
+        headers: { 'Authorization': 'Bearer ' + env.SUMUP_API_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+        const msg = (data && (data.message || data.error_message || (Array.isArray(data) && data[0] && data[0].message))) || ('SumUp error ' + r.status);
+        throw new Error(msg);
+    }
+    return data;
+}
+
+// What a customer may see about their order (no internal notes, no payment ids)
+function publicOrder(o) {
+    return {
+        id: o.id, createdAt: o.createdAt, status: o.status, statusLabel: ORDER_STATUSES[o.status] || o.status,
+        items: o.items.map(i => ({ name: i.name, price: i.price, qty: i.qty })),
+        subtotal: o.subtotal, shipping: o.shipping, total: o.total, currency: o.currency,
+        region: o.regionName, collection: !!o.collection, shipType: o.shipType || (o.collection ? 'collection' : 'delivery'),
+        shippingInfo: o.shippingInfo || '', shippingInfoLabel: o.shippingInfoLabel || '',
+        name: o.customer.name, city: o.address && o.address.city, country: o.address && o.address.country,
+        tracking: o.tracking ? {
+            carrier: o.tracking.carrier || '', number: o.tracking.number || '', url: o.tracking.url || '',
+            stage: o.tracking.stage || '', stageLabel: COURIER_STAGES[o.tracking.stage] || '',
+            events: (o.tracking.events || []).map(e => ({ at: e.at, stage: e.stage, label: COURIER_STAGES[e.stage] || e.stage, location: e.location || '', message: e.message || '' })),
+        } : null,
+        history: (o.history || []).filter(h => h.public !== false).map(h => ({ at: h.at, status: h.status, label: ORDER_STATUSES[h.status] || h.status, message: h.message || '' })),
+    };
+}
+function orderSummary(o) {
+    return { id: o.id, createdAt: o.createdAt, status: o.status, total: o.total, name: o.customer.name,
+             email: o.customer.email, region: o.regionName, items: o.items.reduce((s, i) => s + i.qty, 0),
+             test: !!o.test, tracking: !!(o.tracking && o.tracking.number) };
+}
+
+function orderLinesText(o) {
+    return o.items.map(i => `${i.qty} x ${i.name}  ${fmtGBP(i.price * i.qty)}`).join('\n')
+        + `\nShipping (${o.regionName}): ${fmtGBP(o.shipping)}\nTotal: ${fmtGBP(o.total)}`;
+}
+function orderAddressText(o) {
+    const info = o.shippingInfo ? `\n${o.shippingInfoLabel || 'Details'}: ${o.shippingInfo}` : '';
+    if (o.collection) return `Collection: ${o.regionName}${info}`;
+    if (o.shipType === 'pickup') return `${o.customer.name}\n${o.regionName}${info}\n${(o.address && o.address.country) || ''}`;
+    const a = o.address || {};
+    return [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).join('\n') + info;
+}
 
 // ── Instagram (Instagram API with Instagram Login) ──
 const IG_API        = 'https://graph.instagram.com';
@@ -338,6 +551,222 @@ export async function onRequest(context) {
         return cache;
     }
 
+    // ── Shop helpers ──
+    const origin = url.origin;
+    const isStaging = env.SITE_ENV === 'staging';
+    const paymentsReady = () => !!(env.SUMUP_API_KEY && env.SUMUP_MERCHANT_CODE);
+
+    async function readShop() {
+        const raw = await env.QD_DATA.get('shop:config');
+        const s = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEFAULT_SHOP));
+        if (!Array.isArray(s.products)) s.products = [];
+        if (!Array.isArray(s.shipping)) s.shipping = [];
+        // Settings saved before countries existed: start from the new defaults (keeping products)
+        if (!Array.isArray(s.countries) || s.shipping.some(r => !r.country)) {
+            s.countries = JSON.parse(JSON.stringify(DEFAULT_SHOP.countries));
+            s.shipping = JSON.parse(JSON.stringify(DEFAULT_SHOP.shipping));
+        }
+        s.texts = { ...DEFAULT_SHOP.texts, ...(s.texts || {}) };
+        return s;
+    }
+    async function readOrder(id) {
+        if (!/^QD-[A-Z0-9]{6}$/.test(String(id || ''))) return null;
+        const raw = await env.QD_DATA.get('order:' + id);
+        return raw ? JSON.parse(raw) : null;
+    }
+    async function readOrderIndex() {
+        const raw = await env.QD_DATA.get('orders:index');
+        return raw ? JSON.parse(raw) : [];
+    }
+    async function saveOrder(o) {
+        o.updatedAt = new Date().toISOString();
+        await env.QD_DATA.put('order:' + o.id, JSON.stringify(o));
+        const idx = (await readOrderIndex()).filter(x => x.id !== o.id);
+        idx.unshift(orderSummary(o));
+        idx.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        await env.QD_DATA.put('orders:index', JSON.stringify(idx.slice(0, ORDERS_MAX)));
+    }
+    // Is a signed-in admin making this request? (used on public shop routes for test orders)
+    async function requestAdmin() {
+        const u = await sessionUser(await readData());
+        return (u && (u.role === 'admin' || u.role === 'builder')) ? u : null;
+    }
+    function trackLink(o) { return `${origin}/track.html?order=${o.id}&key=${o.key}`; }
+
+    // Order emails come from orders@ and replies go to the normal contact address
+    async function sendOrderEmails(o, kind, extra) {
+        const d = await readData();
+        const cfg = emailCfg(d);
+        const contactAddr = contactAddress(d);
+        const from = `Qur'an Detectives Orders <orders@${EMAIL_DOMAIN}>`;
+        const first = o.customer.name.split(/\s+/)[0].slice(0, 40);
+        const jobs = [];
+        let subject, body;
+        if (kind === 'paid') {
+            subject = `Order ${o.id} confirmed`;
+            body = `Assalamu alaikum ${first},\n\nThank you for your order! We've received your payment and will get it ready soon, insha'Allah.\n\nOrder number: ${o.id}\n\n${orderLinesText(o)}\n\n${o.collection ? "We'll email you when it's ready to collect." : (o.shipType === 'pickup' ? 'Sending to:\n' : 'Delivering to:\n') + orderAddressText(o)}\n\nTrack your order any time: ${trackLink(o)}`;
+            if (cfg.notifyTo) {
+                const alert = buildEmail(`New paid order ${o.id}${o.test ? ' (TEST payment)' : ''}\n\n${orderLinesText(o)}\n\nCustomer: ${o.customer.name} <${o.customer.email}>${o.customer.phone ? '\nPhone: ' + o.customer.phone : ''}\n\n${orderAddressText(o)}${o.customer.note ? '\n\nNote from customer: ' + o.customer.note : ''}\n\nOpen the staff dashboard: ${SITE}/admin.html`);
+                jobs.push(sendEmail(env, { from, to: [cfg.notifyTo], reply_to: o.customer.email,
+                    subject: `${o.test && !isStaging ? '[TEST] ' : ''}New order ${o.id} – ${fmtGBP(o.total)}`, text: alert.text, html: alert.html }));
+            }
+        } else {
+            const label = ORDER_STATUSES[o.status] || o.status;
+            subject = `Order ${o.id}: ${label}`;
+            let line = `Your order ${o.id} is now: ${label}.`;
+            if (o.status === 'shipped') line = `Good news, your order ${o.id} is on its way!`;
+            if (o.status === 'ready_to_collect') line = `Your order ${o.id} is ready to collect from ${o.regionName.replace(/\s*\(free\)/, '').replace(/^Collect from /, '')}.`;
+            if (o.status === 'delivered') line = `Your order ${o.id} has been delivered. We hope you enjoy it!`;
+            if (kind === 'courier' && o.tracking && o.tracking.stage) {
+                subject = `Order ${o.id}: ${COURIER_STAGES[o.tracking.stage]}`;
+                line = `An update on your order ${o.id}: ${COURIER_STAGES[o.tracking.stage].toLowerCase()}.`;
+                if (o.tracking.stage === 'out_for_delivery') line = `Your order ${o.id} is out for delivery today!`;
+            }
+            const t = o.tracking || {};
+            const trackTxt = t.number ? `\n\nTracking number: ${t.number}${t.carrier ? ' (' + t.carrier + ')' : ''}${t.url ? '\nTrack the parcel: ' + t.url : ''}` : '';
+            body = `Assalamu alaikum ${first},\n\n${line}${extra ? '\n\n' + extra : ''}${trackTxt}\n\nSee your order: ${trackLink(o)}`;
+        }
+        const msg = buildEmail(body, {
+            signature: { signOff: cfg.signOff, name: "The Qur'an Detectives Team", email: contactAddr },
+        });
+        if (o.test && !isStaging) subject = '[TEST] ' + subject;
+        jobs.push(sendEmail(env, { from, to: [o.customer.email], reply_to: contactAddr, subject, text: msg.text, html: msg.html }));
+        const rs = await Promise.allSettled(jobs);
+        rs.forEach(r => { if (r.status === 'rejected') console.error('Order email failed:', r.reason && r.reason.message); });
+    }
+
+    // Marks the order paid (once), takes the items off stock and sends the emails
+    async function markPaid(o, info) {
+        if (o.status !== 'awaiting_payment') return o;
+        o.status = 'paid';
+        o.paidAt = new Date().toISOString();
+        o.payment = { ...(o.payment || {}), ...info };
+        o.history.push({ at: o.paidAt, status: 'paid', message: 'Payment received' });
+        await saveOrder(o);
+        if (!info.simulated) try {
+            const d = await readData();
+            let changed = false;
+            for (const line of o.items) {
+                const inv = line.sku && (d.inventory || []).find(p => p.sku === line.sku);
+                if (inv) { inv.qty = Math.max(0, Number(inv.qty || 0) - line.qty); changed = true; }
+            }
+            if (changed) await writeData(d);
+        } catch (e) { console.error('Stock update failed:', e.message); }
+        context.waitUntil(sendOrderEmails(o, 'paid'));
+        return o;
+    }
+
+    // Asks SumUp whether the order's latest checkout has been paid. Never trusts the browser.
+    async function settleOrder(o) {
+        if (o.status !== 'awaiting_payment' || !o.payment || !o.payment.checkoutId || !paymentsReady()) return o;
+        const c = await sumupFetch(env, '/checkouts/' + encodeURIComponent(o.payment.checkoutId));
+        o.payment.sumupStatus = c.status;
+        if (c.status === 'PAID') {
+            const tx = (c.transactions || []).find(t => t.status === 'SUCCESSFUL') || (c.transactions || [])[0] || {};
+            return markPaid(o, { sumupStatus: 'PAID', transactionCode: tx.transaction_code || '', transactionId: tx.id || '' });
+        }
+        await saveOrder(o);
+        return o;
+    }
+
+    // Starts a fresh SumUp checkout for an order (a failed card attempt needs a new one)
+    async function startPayment(o) {
+        o.payment = o.payment || { attempts: 0 };
+        o.payment.attempts = (o.payment.attempts || 0) + 1;
+        const c = await sumupFetch(env, '/checkouts', {
+            method: 'POST',
+            body: JSON.stringify({
+                checkout_reference: `${o.id}-${o.payment.attempts}`,
+                amount: o.total,
+                currency: o.currency,
+                merchant_code: env.SUMUP_MERCHANT_CODE,
+                description: `Qur'an Detectives order ${o.id}`,
+                return_url: `${origin}/api/shop/sumup-webhook`,
+            }),
+        });
+        o.payment.checkoutId = c.id;
+        o.payment.sumupStatus = c.status;
+        await env.QD_DATA.put('sumupchk:' + c.id, o.id, { expirationTtl: 60 * 60 * 24 * 30 });
+        await saveOrder(o);
+        return c.id;
+    }
+
+    // ── Courier tracking helpers ──
+    const autoTracking = () => !!env.TRACK17_API_KEY;
+
+    // Adds a courier update to the order. Returns true if it moved the order to Delivered.
+    function addCourierEvent(o, ev) {
+        o.tracking = o.tracking || { carrier: '', number: '', url: '' };
+        o.tracking.events = o.tracking.events || [];
+        o.tracking.events.push(ev);
+        o.tracking.events.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+        o.tracking.stage = o.tracking.events.some(e => e.stage === 'delivered') ? 'delivered' : o.tracking.events[o.tracking.events.length - 1].stage;
+        if (ev.stage === 'delivered' && o.status === 'shipped') {
+            o.status = 'delivered';
+            o.history.push({ at: ev.at, status: 'delivered', message: ev.source === 'courier' ? 'Delivered (from courier tracking)' : '' });
+            return true;
+        }
+        return false;
+    }
+
+    // Asks 17TRACK for the latest courier events and adds any new ones
+    async function refreshCourierTracking(o, force) {
+        const t = o.tracking;
+        if (!autoTracking() || !t || !t.number || !['shipped', 'delivered'].includes(o.status)) return { changed: false };
+        if (!force && t.checkedAt && Date.now() - Date.parse(t.checkedAt) < TRACK_REFRESH_MINS * 60000) return { changed: false };
+        t.checkedAt = new Date().toISOString();
+        let regNote = '';
+        if (!t.registered) {
+            try {
+                const reg = await track17(env, '/register', [track17Item(t.number, t.carrier)]);
+                const rej = (reg.rejected || [])[0];
+                // Accepted, or "already registered" -> we're following it. Anything else: try again next time.
+                if (!rej || /already/i.test((rej.error && rej.error.message) || '')) t.registered = true;
+                else regNote = rej.error && rej.error.message;
+            } catch (e) { regNote = e.message; }
+        }
+        let delivered = false, added = 0;
+        try {
+            const data = await track17(env, '/gettrackinfo', [track17Item(t.number, t.carrier)]);
+            const info = data.accepted && data.accepted[0] && data.accepted[0].track_info;
+            if (!info) {
+                const rej = (data.rejected || [])[0];
+                t.autoError = regNote ? '17TRACK: ' + regNote + ' Add updates by hand for now.'
+                    : rej ? '17TRACK: ' + ((rej.error && rej.error.message) || 'not tracked yet') : 'The courier has no updates for this tracking number yet.';
+                await saveOrder(o); return { changed: false, note: t.autoError };
+            }
+            t.autoError = '';
+            const latest = info.latest_status || {};
+            const providers = (info.tracking && info.tracking.providers) || [];
+            if (providers[0] && providers[0].provider && providers[0].provider.name && !t.carrier) t.carrier = providers[0].provider.name;
+            const events = providers.flatMap(p => p.events || []);
+            const seen = new Set((t.events || []).map(e => e.key).filter(Boolean));
+            // Oldest first, so each event's stage reflects how far along it was
+            events.sort((a, b) => String(a.time_utc || a.time_iso).localeCompare(String(b.time_utc || b.time_iso)));
+            events.forEach((e, i) => {
+                const key = (e.time_utc || e.time_iso || '') + '|' + (e.description || '');
+                if (seen.has(key)) return;
+                const isLast = i === events.length - 1;
+                const stage = (!isLast && e.stage === 'PickedUp') ? 'with_courier'
+                    : stageFrom17(isLast ? latest.status : (e.stage ? stageFromEventStage(e.stage) : 'InTransit'), isLast ? latest.sub_status : e.sub_status, e.description) || 'in_transit';
+                const at = new Date(e.time_utc || e.time_iso || Date.now()).toISOString();
+                if (addCourierEvent(o, { at, stage, location: cleanStr(e.location, 120), message: cleanStr(e.description, 300), source: 'courier', key })) delivered = true;
+                added++;
+            });
+        } catch (e) {
+            t.autoError = e.message;
+        }
+        await saveOrder(o);
+        if (delivered) context.waitUntil(sendOrderEmails(o, 'status'));
+        return { changed: added > 0, added, note: t.autoError || '' };
+    }
+    // 17TRACK event "stage" names -> their main status names
+    function stageFromEventStage(s) {
+        return ({ InfoReceived: 'InfoReceived', PickedUp: 'InTransit', Departure: 'InTransit', Arrival: 'InTransit',
+                  AvailableForPickup: 'AvailableForPickup', OutForDelivery: 'OutForDelivery', Delivered: 'Delivered',
+                  Returning: 'Exception', Returned: 'Exception', DeliveryFailure: 'DeliveryFailure' })[s] || 'InTransit';
+    }
+
     const isAdmin   = u => u && (u.role === 'admin' || u.role === 'builder');
     const isBuilder = u => u && u.role === 'builder';
 
@@ -345,7 +774,10 @@ export async function onRequest(context) {
     const isPublicGet = method === 'GET' && route === 'instagram';
     const isIgAddPost = method === 'POST' && route === 'instagram/posts';   // checks its own key or sign-in
     const PUBLIC_POST = ['login', 'google-login', 'member-login', 'member-google-login', 'contact', 'interest', 'email/inbound'];
-    const isPublic = route === 'health' || isPublicGet || isIgAddPost
+    const SHOP_PUBLIC_GET = ['shop', 'shop/tracking-test'];
+    const SHOP_PUBLIC_POST = ['shop/checkout', 'shop/pay', 'shop/confirm', 'shop/simulate-pay', 'shop/sumup-webhook', 'shop/track'];
+    const isShopPublic = (method === 'GET' && SHOP_PUBLIC_GET.includes(route)) || (method === 'POST' && SHOP_PUBLIC_POST.includes(route));
+    const isPublic = route === 'health' || isPublicGet || isIgAddPost || isShopPublic
         || (route === 'settings' && method === 'GET')
         || (method === 'POST' && PUBLIC_POST.includes(route));
 
@@ -765,7 +1197,29 @@ export async function onRequest(context) {
             return json({ ok: true });
         }
         // GET /api/health
-        if (route === 'health' && method === 'GET') return json({ ok: true });
+        if (route === 'health' && method === 'GET') return json({ ok: true, env: env.SITE_ENV || 'production', cardPayments: paymentsReady(), courierTracking: autoTracking() });
+
+        // GET /api/shop/tracking-test?number=... — staging only: shows what 17TRACK returns for a
+        // tracking number and which courier stages we'd show, without touching any order
+        if (route === 'shop/tracking-test' && method === 'GET') {
+            if (!isStaging) return json({ error: 'Not found' }, 404);
+            if (!autoTracking()) return json({ error: 'TRACK17_API_KEY is not set on this site.' }, 400);
+            const number = cleanStr(url.searchParams.get('number'), 40).toUpperCase();
+            if (!number) return json({ error: 'Add ?number=' }, 400);
+            const item = track17Item(number, url.searchParams.get('carrier'));
+            let registered;
+            try { registered = await track17(env, '/register', [item]); } catch (e) { registered = { error: e.message }; }
+            const data = await track17(env, '/gettrackinfo', [item]);
+            const acc = data.accepted && data.accepted[0];
+            const info = acc && acc.track_info;
+            const events = info ? ((info.tracking && info.tracking.providers) || []).flatMap(p => (p.events || []).map(e => ({ ...e, provider: p.provider && p.provider.name }))) : [];
+            return json({
+                number, carrier: acc && acc.carrier, registered, rejected: data.rejected,
+                latest: info && info.latest_status,
+                stageNow: info ? stageFrom17((info.latest_status || {}).status, (info.latest_status || {}).sub_status, events[0] && events[0].description) : '',
+                events: events.map(e => ({ time: e.time_utc || e.time_iso, stage17: e.stage, sub: e.sub_status, text: e.description, location: e.location, provider: e.provider })),
+            });
+        }
 
         // GET /api/settings
         if (route === 'settings' && method === 'GET') return json((await readData()).settings || {});
@@ -817,6 +1271,248 @@ export async function onRequest(context) {
             if (!user) return json({ error: 'Invalid credentials' }, 401);
             const token = await createSession(user.id);
             return json({ ...safeUser(user), token, emailSenders: allowedSenders(d, user) });
+        }
+
+        // ── SHOP (public) ──────────────────────────────────
+
+        // GET /api/shop — products, shipping options and whether card payment is switched on
+        if (route === 'shop' && method === 'GET') {
+            const shop = await readShop();
+            return json({
+                products: shop.products.filter(p => p.active !== false).map(p => ({ id: p.id, name: p.name, price: money(p.price), image: p.image || '', description: p.description || '' })),
+                countries: shop.countries.filter(c => c.active !== false && (c.messageOnly || shop.shipping.some(r => r.country === c.id && r.active !== false)))
+                    .map(c => ({ id: c.id, name: c.name, note: c.note || '', messageOnly: !!c.messageOnly, message: c.messageOnly ? (c.message || '') : '' })),
+                shipping: shop.shipping.filter(r => r.active !== false).map(r => ({
+                    id: r.id, country: r.country, type: r.type, name: r.name, description: r.description || '',
+                    first: money(r.first), extra: money(r.extra), ask: r.ask || '', askRequired: !!r.askRequired,
+                    mapUrl: r.mapUrl || '', mapLabel: r.mapLabel || '' })),
+                texts: shop.texts,
+                currency: SHOP_CURRENCY,
+                paymentsReady: paymentsReady(),
+                staging: isStaging,
+                simulate: isStaging && !paymentsReady(),
+                fallbackUrl: SHOP_FALLBACK,
+            });
+        }
+
+        // POST /api/shop/checkout — saves the order and starts a SumUp checkout for it
+        if (route === 'shop/checkout' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            const adminUser = await requestAdmin();
+            if (!paymentsReady() && !isStaging && !adminUser) return json({ error: 'Card payment is not switched on yet. Please use our SumUp shop for now.', fallbackUrl: SHOP_FALLBACK }, 503);
+            const shop = await readShop();
+            let priced;
+            try { priced = priceBasket(shop, b.items, b.region, b.country); } catch (e) { return json({ error: e.message }, 400); }
+            const c = b.customer || {}, a = b.address || {};
+            const customer = { name: cleanStr(c.name, 100), email: cleanStr(c.email, 200).toLowerCase(), phone: cleanStr(c.phone, 40), note: cleanStr(c.note, 500) };
+            if (!customer.name) return json({ error: 'Please enter your name.' }, 400);
+            if (!EMAIL_RE.test(customer.email)) return json({ error: 'Please enter a valid email address.' }, 400);
+            const shipType = priced.region.type || 'delivery';
+            const collection = shipType === 'collection';
+            const address = shipType === 'delivery' ? {
+                line1: cleanStr(a.line1, 120), line2: cleanStr(a.line2, 120), city: cleanStr(a.city, 80),
+                county: cleanStr(a.county, 80), postcode: cleanStr(a.postcode, 20), country: priced.country.name,
+            } : { country: priced.country.name };
+            if (shipType === 'delivery' && (!address.line1 || !address.city || !address.postcode)) return json({ error: 'Please fill in your delivery address (first line, town/city and postcode).' }, 400);
+            const shippingInfo = priced.region.ask ? cleanStr(b.shippingInfo, 500) : '';
+            if (priced.region.ask && priced.region.askRequired && !shippingInfo) return json({ error: 'Please fill in: ' + priced.region.ask }, 400);
+            const now = new Date().toISOString();
+            let id = newOrderId();
+            while (await env.QD_DATA.get('order:' + id)) id = newOrderId();
+            const o = {
+                id, key: newKey(), createdAt: now, status: 'awaiting_payment', currency: SHOP_CURRENCY,
+                items: priced.lines, subtotal: priced.subtotal, shipping: priced.shipping, total: priced.total,
+                region: priced.region.id, regionName: priced.region.name, collection, shipType,
+                country: priced.country.id, shippingInfo, shippingInfoLabel: priced.region.ask || '',
+                customer, address, tracking: null, staffNotes: '', test: isStaging,
+                payment: { attempts: 0 },
+                history: [{ at: now, status: 'awaiting_payment', message: 'Order placed', public: false }],
+            };
+            await saveOrder(o);
+            if (!paymentsReady()) return json({ orderId: o.id, key: o.key, total: o.total, simulate: true });
+            try {
+                const checkoutId = await startPayment(o);
+                return json({ orderId: o.id, key: o.key, total: o.total, checkoutId, simulate: !!adminUser });
+            } catch (e) {
+                return json({ error: 'We could not start the card payment: ' + e.message, orderId: o.id, fallbackUrl: SHOP_FALLBACK }, 502);
+            }
+        }
+
+        // POST /api/shop/pay — a new card attempt for an unpaid order
+        if (route === 'shop/pay' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            const o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            if (o.status !== 'awaiting_payment') return json({ error: 'This order has already been paid.', order: publicOrder(o) }, 409);
+            if (!paymentsReady()) return json({ error: 'Card payment is not switched on yet.' }, 503);
+            await settleOrder(o);
+            if (o.status !== 'awaiting_payment') return json({ paid: true, order: publicOrder(o) });
+            return json({ checkoutId: await startPayment(o), total: o.total });
+        }
+
+        // POST /api/shop/confirm — called after the card widget finishes; checks with SumUp
+        if (route === 'shop/confirm' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            let o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            try { o = await settleOrder(o); } catch (e) { return json({ error: 'Could not check the payment: ' + e.message }, 502); }
+            return json({ paid: o.status !== 'awaiting_payment', sumupStatus: o.payment && o.payment.sumupStatus, order: publicOrder(o) });
+        }
+
+        // POST /api/shop/simulate-pay — staging only, before SumUp keys are added: pretend the card was paid
+        if (route === 'shop/simulate-pay' && method === 'POST') {
+            // Allowed for signed-in admins (live or staging), and for anyone on staging before SumUp is connected
+            const adminUser = await requestAdmin();
+            if (!adminUser && !(isStaging && !paymentsReady())) return json({ error: 'Only admins can make test payments.' }, 403);
+            const b = await request.json().catch(() => ({}));
+            let o = await readOrder(b.orderId);
+            if (!o || !safeEqual(o.key, b.key)) return json({ error: 'Order not found.' }, 404);
+            o.test = true;
+            o = await markPaid(o, { simulated: true, simulatedBy: adminUser ? adminUser.name : 'staging visitor' });
+            return json({ paid: true, order: publicOrder(o) });
+        }
+
+        // POST /api/shop/sumup-webhook — SumUp says a checkout changed; we re-check it ourselves
+        if (route === 'shop/sumup-webhook' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            if (b.event_type === 'CHECKOUT_STATUS_CHANGED' && b.id) {
+                const orderId = await env.QD_DATA.get('sumupchk:' + String(b.id).slice(0, 80));
+                const o = orderId && await readOrder(orderId);
+                if (o && o.payment && o.payment.checkoutId === b.id) {
+                    try { await settleOrder(o); } catch (e) { console.error('Webhook check failed:', e.message); return new Response('retry', { status: 500 }); }
+                }
+            }
+            return new Response(null, { status: 204 });
+        }
+
+        // POST /api/shop/track — customer looks up an order by number + email (or the key from their email link)
+        if (route === 'shop/track' && method === 'POST') {
+            const b = await request.json().catch(() => ({}));
+            const id = 'QD-' + cleanStr(b.orderId, 20).toUpperCase().replace(/\s+/g, '').replace(/^QD-?/, '');
+            let o = await readOrder(id);
+            const ok = o && ((b.key && safeEqual(o.key, b.key)) || (b.email && o.customer.email === cleanStr(b.email, 200).toLowerCase()));
+            if (!ok) return json({ error: "We couldn't find an order with that number and email. Please check them and try again." }, 404);
+            if (o.status === 'awaiting_payment') { try { o = await settleOrder(o); } catch (e) { /* show what we have */ } }
+            if (o.status === 'shipped') { try { await refreshCourierTracking(o, false); } catch (e) { /* show what we have */ } }
+            return json({ order: publicOrder(o), key: o.key });
+        }
+
+        // ── ORDERS (staff) ─────────────────────────────────
+
+        // GET /api/orders — summary list, newest first
+        if (route === 'orders' && method === 'GET') {
+            return json({ orders: await readOrderIndex(), statuses: ORDER_STATUSES, courierStages: COURIER_STAGES, autoTracking: autoTracking(), paymentsReady: paymentsReady(), staging: isStaging });
+        }
+
+        // GET /api/orders/:id — the full order
+        if (route.startsWith('orders/') && method === 'GET') {
+            let o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (o.status === 'awaiting_payment' && url.searchParams.get('check') === '1') { try { o = await settleOrder(o); } catch (e) { /* ignore */ } }
+            return json({ ...o, trackUrl: trackLink(o), autoTracking: autoTracking() });
+        }
+
+        // POST /api/orders/:id/refresh-tracking — get the latest from the courier now
+        if (route.startsWith('orders/') && route.endsWith('/refresh-tracking') && method === 'POST') {
+            if (!autoTracking()) return json({ error: 'Automatic courier tracking is not set up (TRACK17_API_KEY is missing).' }, 400);
+            const o = await readOrder(route.slice(7, -'/refresh-tracking'.length));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (!o.tracking || !o.tracking.number) return json({ error: 'Add a tracking number first.' }, 400);
+            const r = await refreshCourierTracking(o, true);
+            return json({ ...r, order: { ...o, trackUrl: trackLink(o), autoTracking: true } });
+        }
+
+        // PUT /api/orders/:id — change status, tracking, notes; optionally email the customer
+        if (route.startsWith('orders/') && method === 'PUT') {
+            const o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            const b = await request.json().catch(() => ({}));
+            const now = new Date().toISOString();
+            if (b.tracking !== undefined) {
+                const t = b.tracking || {};
+                const old = o.tracking || {};
+                const number = cleanStr(t.number, 80);
+                const sameParcel = old.number === number;
+                o.tracking = (number || t.url || (old.events || []).length) ? {
+                    ...(sameParcel ? old : { events: (old.events || []).filter(e => e.source !== 'courier') }),
+                    carrier: cleanStr(t.carrier, 60), number,
+                    url: /^https:\/\//i.test(String(t.url || '')) ? cleanStr(t.url, 400) : '',
+                    ...(sameParcel ? {} : { registered: false, checkedAt: '', autoError: '' }),
+                } : null;
+            }
+            if (b.staffNotes !== undefined) o.staffNotes = cleanStr(b.staffNotes, 4000);
+            let statusChanged = false;
+            if (b.status && b.status !== o.status) {
+                if (!ORDER_STATUSES[b.status]) return json({ error: 'Unknown status.' }, 400);
+                o.status = b.status; statusChanged = true;
+                o.history.push({ at: now, status: o.status, message: cleanStr(b.message, 500), by: me.name });
+            }
+            let courierEmail = false;
+            if (b.courierUpdate && b.courierUpdate.stage) {
+                const cu = b.courierUpdate;
+                if (!COURIER_STAGES[cu.stage]) return json({ error: 'Unknown courier stage.' }, 400);
+                if (!['shipped', 'delivered'].includes(o.status)) return json({ error: 'Mark the order as Shipped first.' }, 400);
+                const before = o.status;
+                addCourierEvent(o, { at: now, stage: cu.stage, location: cleanStr(cu.location, 120), message: cleanStr(cu.message, 300), source: 'staff', by: me.name });
+                if (o.status !== before) statusChanged = true;
+                courierEmail = !!cu.notify;
+            }
+            await saveOrder(o);
+            // A new tracking number: start following it with the courier straight away
+            if (autoTracking() && o.tracking && o.tracking.number && !o.tracking.registered && ['shipped', 'delivered'].includes(o.status)) {
+                try { await refreshCourierTracking(o, true); } catch (e) { /* shown in admin */ }
+            }
+            let emailed = false;
+            if (courierEmail && !statusChanged) {
+                try { await sendOrderEmails(o, 'courier', cleanStr(b.courierUpdate.message, 300)); emailed = true; } catch (e) { /* logged */ }
+            }
+            if (statusChanged && (b.notifyCustomer || courierEmail) && o.status !== 'awaiting_payment') {
+                try { await sendOrderEmails(o, 'status', cleanStr(b.message, 500)); emailed = true; } catch (e) { /* logged */ }
+            }
+            return json({ ...o, trackUrl: trackLink(o), emailed, autoTracking: autoTracking() });
+        }
+
+        // DELETE /api/orders/:id — only unpaid (abandoned) orders, and only admins
+        if (route.startsWith('orders/') && method === 'DELETE') {
+            if (!isAdmin(me)) return json({ error: 'Admin access required.' }, 403);
+            const o = await readOrder(route.slice(7));
+            if (!o) return json({ error: 'Order not found.' }, 404);
+            if (o.status !== 'awaiting_payment') return json({ error: 'Only unpaid orders can be deleted. Cancel it instead.' }, 400);
+            await env.QD_DATA.delete('order:' + o.id);
+            await env.QD_DATA.put('orders:index', JSON.stringify((await readOrderIndex()).filter(x => x.id !== o.id)));
+            return json({ ok: true });
+        }
+
+        // GET / PUT /api/shop/config — products, prices and shipping rates
+        if (route === 'shop/config' && method === 'GET') return json(await readShop());
+        if (route === 'shop/config' && method === 'PUT') {
+            if (!isAdmin(me)) return json({ error: 'Admin access required.' }, 403);
+            const b = await request.json().catch(() => ({}));
+            const slug = v => cleanStr(v, 40).replace(/[^A-Za-z0-9_-]/g, '-');
+            const products = (Array.isArray(b.products) ? b.products : []).map(p => ({
+                id: slug(p.id || p.name), name: cleanStr(p.name, 120), price: money(p.price), image: cleanStr(p.image, 300),
+                description: cleanStr(p.description, 500), sku: cleanStr(p.sku, 40), active: p.active !== false,
+            })).filter(p => p.id && p.name && p.price >= 0);
+            const countries = (Array.isArray(b.countries) ? b.countries : []).map(c => ({
+                id: slug(c.id || c.name).toUpperCase(), name: cleanStr(c.name, 80), note: cleanStr(c.note, 300),
+                messageOnly: !!c.messageOnly, message: cleanStr(c.message, 600), active: c.active !== false,
+            })).filter(c => c.id && c.name);
+            const TYPES = ['delivery', 'pickup', 'collection'];
+            const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? cleanStr(u, 400) : '';
+            const shipping = (Array.isArray(b.shipping) ? b.shipping : []).map(r => ({
+                id: slug(r.id || r.name), country: cleanStr(r.country, 40).toUpperCase(), type: TYPES.includes(r.type) ? r.type : 'delivery',
+                name: cleanStr(r.name, 80), description: cleanStr(r.description, 200),
+                first: money(r.first || 0), extra: money(r.extra || 0),
+                ask: cleanStr(r.ask, 120), askRequired: !!(r.ask && r.askRequired),
+                mapUrl: safeUrl(r.mapUrl), mapLabel: cleanStr(r.mapLabel, 60), active: r.active !== false,
+            })).filter(r => r.id && r.name && countries.some(c => c.id === r.country));
+            for (const c of countries) if (c.messageOnly && !c.message) return json({ error: `Write the message to show for ${c.name}, or untick "Message only".` }, 400);
+            const texts = { otherCountry: cleanStr((b.texts || {}).otherCountry, 300) };
+            if (!products.length || !countries.length || !shipping.length) return json({ error: 'You need at least one product, one country and one delivery option.' }, 400);
+            const ids = new Set();
+            for (const r of shipping) { if (ids.has(r.id)) return json({ error: 'Two delivery options have the same ID: ' + r.id }, 400); ids.add(r.id); }
+            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts }));
+            return json({ products, countries, shipping, texts });
         }
 
         // GET /api/inventory

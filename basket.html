@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <script>(function(){var s=localStorage.getItem('qdTheme');if(s==='dark'||(s===null&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.setAttribute('data-theme','dark');}());</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Your Basket - Qur'an Detectives</title>
+    <meta name="robots" content="noindex">
+    <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- Shared shop styles for the basket and order tracking pages -->
+    <link rel="stylesheet" href="shop.css?v=5">
+</head>
+<body data-no-basket-button>
+    <header class="shop-top">
+        <a href="shiadeal.html" class="shop-back">&#8592; Shia Deal</a>
+        <a href="index.html" class="shop-brand"><img src="qdlogo.jpg" alt=""> <span>Qur'an Detectives</span></a>
+        <div class="shop-top-right">
+            <a href="track.html" class="shop-link">Track order</a>
+            <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()" title="Dark / light mode">🌙</button>
+        </div>
+    </header>
+
+    <main class="shop-main">
+        <div id="stagingBanner" class="banner banner-test" hidden></div>
+
+        <!-- Step 1: basket -->
+        <section class="panel" id="basketPanel">
+            <h1>Your basket</h1>
+            <div id="basketLines"><p class="muted">Loading…</p></div>
+            <div id="moreProducts"></div>
+        </section>
+
+        <!-- Step 2: delivery + details -->
+        <section class="panel" id="detailsPanel" hidden>
+            <h2>Delivery</h2>
+            <label class="field">
+                <span>Which country is it going to?</span>
+                <select id="countrySelect"></select>
+            </label>
+            <p class="muted small" id="countryNote" hidden></p>
+            <div class="country-message" id="countryMessage" hidden></div>
+            <p class="muted small" id="otherCountry"></p>
+
+            <div id="optionsWrap" hidden>
+                <p class="field-label">How would you like to get it?</p>
+                <div id="shipOptions" role="radiogroup" aria-label="Delivery option"></div>
+                <div id="askWrap" hidden>
+                    <a id="mapBtn" class="btn-secondary map-btn" href="#" target="_blank" rel="noopener" hidden></a>
+                    <label class="field"><span id="askLabel"></span><textarea id="f-shipinfo" rows="2" maxlength="500"></textarea></label>
+                </div>
+            </div>
+
+            <div class="totals" id="totals"></div>
+
+            <h2 id="detailsHeading">Your details</h2>
+            <form id="detailsForm" novalidate>
+                <div class="grid2">
+                    <label class="field"><span>Full name</span><input id="f-name" autocomplete="name" required maxlength="100"></label>
+                    <label class="field"><span>Email</span><input id="f-email" type="email" autocomplete="email" required maxlength="200"></label>
+                </div>
+                <label class="field"><span>Phone <em>(optional, for the courier)</em></span><input id="f-phone" type="tel" autocomplete="tel" maxlength="40"></label>
+                <div id="addressFields">
+                    <label class="field"><span>Address line 1</span><input id="f-line1" autocomplete="address-line1" maxlength="120"></label>
+                    <label class="field"><span>Address line 2 <em>(optional)</em></span><input id="f-line2" autocomplete="address-line2" maxlength="120"></label>
+                    <div class="grid2">
+                        <label class="field"><span>Town / city</span><input id="f-city" autocomplete="address-level2" maxlength="80"></label>
+                        <label class="field"><span>County / state <em>(optional)</em></span><input id="f-county" autocomplete="address-level1" maxlength="80"></label>
+                    </div>
+                    <label class="field"><span>Postcode / ZIP</span><input id="f-postcode" autocomplete="postal-code" maxlength="20"></label>
+                </div>
+                <p class="muted small" id="collectNote" hidden>We'll email you when your order is ready to collect.</p>
+                <label class="field"><span>Note for us <em>(optional)</em></span><textarea id="f-note" rows="2" maxlength="500"></textarea></label>
+                <p class="form-error" id="formError" hidden></p>
+                <button type="submit" class="btn-primary" id="continueBtn">Continue to payment</button>
+            </form>
+            <!-- Live site before SumUp card payments are switched on -->
+            <div class="country-message" id="liveFallback" hidden>
+                <p style="margin-bottom:12px">Card payment on our website is coming soon. For now, please order through our SumUp shop.</p>
+                <a class="btn-primary" id="liveFallbackLink" href="#" target="_blank" rel="noopener">Buy on our SumUp shop</a>
+            </div>
+        </section>
+
+        <!-- Step 3: pay on this page with SumUp -->
+        <section class="panel" id="payPanel" hidden>
+            <h2>Payment</h2>
+            <p class="pay-summary" id="paySummary"></p>
+            <div id="sumup-card"></div>
+            <div id="simulateBox" class="banner banner-test" hidden>
+                <p id="simulateText"><strong>Staging test:</strong> card payments aren't connected yet, so no real card form shows here. Press the button to pretend the payment went through and test the rest (order emails, tracking, staff Orders tab).</p>
+                <button class="btn-primary" id="simulateBtn">Simulate a successful payment</button>
+            </div>
+            <p class="form-error" id="payError" hidden></p>
+            <button class="btn-secondary" id="retryBtn" hidden>Try again</button>
+            <button class="btn-link" id="editBtn">&#8592; Change my details</button>
+            <p class="secure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg> Card details go straight to SumUp, our payment provider. We never see your card number.</p>
+        </section>
+
+        <!-- Done -->
+        <section class="panel done" id="donePanel" hidden>
+            <div class="tick">✓</div>
+            <h1>Thank you for your order!</h1>
+            <p>Your order number is <strong id="doneId"></strong>.</p>
+            <p class="muted">We've emailed a confirmation to <strong id="doneEmail"></strong>. You can check how your order is doing any time.</p>
+            <a class="btn-primary" id="doneTrack" href="track.html">Track my order</a>
+        </section>
+
+        <p class="fallback" id="fallback" hidden>Having trouble? You can also <a id="fallbackLink" href="#" target="_blank" rel="noopener">buy from our SumUp shop</a>.</p>
+    </main>
+
+    <script src="shop.js?v=5"></script>
+    <script>
+    function toggleTheme() {
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        if (dark) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', 'dark');
+        try { localStorage.setItem('qdTheme', dark ? 'light' : 'dark'); } catch (e) {}
+        document.getElementById('theme-toggle').textContent = dark ? '🌙' : '☀️';
+    }
+    if (document.documentElement.getAttribute('data-theme') === 'dark') document.getElementById('theme-toggle').textContent = '☀️';
+
+    var SHOP = null;          // products, shipping, settings from /api/shop
+    var ORDER = null;         // { orderId, key, total } once the order is saved
+    var card = null;          // the mounted SumUp widget
+    var ADMIN = null;         // { name, token } when a signed-in admin is placing a test order
+
+    // Staff sign-in from admin.html (same browser tab). Only admins get the test-payment button,
+    // and the server checks the sign-in again before allowing it.
+    function staffToken() {
+        try { var s = JSON.parse(sessionStorage.getItem('qd_sess') || 'null'); return s && s.token ? s.token : ''; } catch (e) { return ''; }
+    }
+    function apiHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        if (ADMIN) h['Authorization'] = 'Bearer ' + ADMIN.token;
+        return h;
+    }
+    async function checkAdmin() {
+        var t = staffToken();
+        if (!t) return;
+        try {
+            var r = await fetch('/api/me', { headers: { 'Authorization': 'Bearer ' + t } });
+            if (!r.ok) return;
+            var u = await r.json();
+            if (u.role === 'admin' || u.role === 'builder') ADMIN = { name: u.name, token: t };
+        } catch (e) {}
+    }
+    var $ = function (id) { return document.getElementById(id); };
+    var gbp = function (n) { return '£' + Number(n).toFixed(2); };
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+    function product(id) { return SHOP.products.find(function (p) { return p.id === id; }); }
+    function lines() {
+        return QDBasket.items().map(function (i) { var p = product(i.id); return p ? { p: p, qty: i.qty } : null; }).filter(Boolean);
+    }
+    var COUNTRY = '', OPTION = '', LIVE_FALLBACK = false;
+    function region() { return SHOP.shipping.find(function (r) { return r.id === OPTION && r.country === COUNTRY; }); }
+
+    // Step 1: country buttons. Step 2: that country's delivery options.
+    function renderCountries() {
+        $('countrySelect').innerHTML = '<option value="">Choose a country…</option>' + SHOP.countries.map(function (c) {
+            return '<option value="' + esc(c.id) + '"' + (c.id === COUNTRY ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+        }).join('');
+        var c = SHOP.countries.find(function (x) { return x.id === COUNTRY; });
+        $('countryNote').textContent = c && c.note ? c.note : '';
+        $('countryNote').hidden = !(c && c.note);
+        // "Message only" countries: show the message and hide the rest of the checkout
+        var msgOnly = !!(c && c.messageOnly);
+        $('countryMessage').hidden = !msgOnly;
+        $('countryMessage').innerHTML = msgOnly ? linkify(c.message) : '';
+        $('totals').hidden = msgOnly; $('detailsForm').hidden = msgOnly || LIVE_FALLBACK; $('detailsHeading').hidden = msgOnly || LIVE_FALLBACK;
+        $('liveFallback').hidden = msgOnly || !LIVE_FALLBACK;
+        var opts = msgOnly ? [] : SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
+        $('optionsWrap').hidden = !COUNTRY || msgOnly;
+        $('shipOptions').innerHTML = opts.map(function (r) {
+            var t = totalsFor(r);
+            return '<label class="ship-option' + (r.id === OPTION ? ' selected' : '') + '"><input type="radio" name="shipopt" value="' + esc(r.id) + '"' + (r.id === OPTION ? ' checked' : '') + ' onchange="pickOption(this.value)">' +
+                '<span class="ship-main"><span class="ship-name">' + esc(r.name) + '</span>' + (r.description ? '<span class="ship-desc">' + esc(r.description) + '</span>' : '') + '</span>' +
+                '<span class="ship-price">' + (t ? gbp(t) : 'Free') + '</span></label>';
+        }).join('');
+        var r = region();
+        $('askWrap').hidden = !(r && (r.ask || r.mapUrl));
+        $('askLabel').parentNode.hidden = !(r && r.ask);
+        $('askLabel').innerHTML = r && r.ask ? esc(r.ask) + (r.askRequired ? '' : ' <em>(optional)</em>') : '';
+        $('mapBtn').hidden = !(r && r.mapUrl);
+        if (r && r.mapUrl) { $('mapBtn').href = r.mapUrl; $('mapBtn').textContent = '📍 ' + (r.mapLabel || 'Open map'); }
+        var type = r ? r.type : '';
+        $('addressFields').hidden = type !== 'delivery';
+        $('collectNote').hidden = type !== 'collection';
+    }
+    // Plain text with web links and @instagram handles made clickable
+    function linkify(text) {
+        return esc(text).replace(/https?:\/\/[^\s<]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener">' + u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') + '</a>'; })
+            .replace(/(^|\s)@([A-Za-z0-9._]{2,30})/g, function (m, pre, h) { return pre + '<a href="https://www.instagram.com/' + h + '/" target="_blank" rel="noopener">@' + h + '</a>'; })
+            .replace(/\n/g, '<br>');
+    }
+    function totalsFor(r) { var count = QDBasket.count() || 1; return r.first + r.extra * (count - 1); }
+    function pickCountry(id) {
+        if (COUNTRY !== id) { COUNTRY = id; OPTION = ''; }
+        var opts = SHOP.shipping.filter(function (r) { return r.country === COUNTRY; });
+        if (opts.length === 1) OPTION = opts[0].id;      // only one way: choose it for them
+        renderCountries(); renderTotals();
+    }
+    function pickOption(id) { OPTION = id; renderCountries(); renderTotals(); }
+    function totals() {
+        var ls = lines(), count = ls.reduce(function (s, l) { return s + l.qty; }, 0);
+        var sub = ls.reduce(function (s, l) { return s + l.p.price * l.qty; }, 0);
+        var r = region();
+        var ship = r && count ? r.first + r.extra * (count - 1) : 0;
+        return { sub: sub, ship: ship, total: sub + ship, count: count, region: r };
+    }
+
+    function renderBasket() {
+        var ls = lines();
+        if (!ls.length) {
+            $('basketLines').innerHTML = '<p class="muted">Your basket is empty.</p>';
+            $('detailsPanel').hidden = true;
+        } else {
+            $('basketLines').innerHTML = ls.map(function (l) {
+                return '<div class="line">' +
+                    (l.p.image ? '<img src="' + esc(l.p.image) + '" alt="">' : '<div class="noimg"></div>') +
+                    '<div class="line-info"><div class="line-name">' + esc(l.p.name) + '</div><div class="muted small">' + gbp(l.p.price) + ' each</div>' +
+                    '<button class="btn-link small" onclick="QDBasket.remove(\'' + esc(l.p.id) + '\')">Remove</button></div>' +
+                    '<div class="qty"><button aria-label="One less" onclick="QDBasket.setQty(\'' + esc(l.p.id) + '\',' + (l.qty - 1) + ')">−</button>' +
+                    '<span>' + l.qty + '</span><button aria-label="One more" onclick="QDBasket.setQty(\'' + esc(l.p.id) + '\',' + (l.qty + 1) + ')">+</button></div>' +
+                    '<div class="line-total">' + gbp(l.p.price * l.qty) + '</div></div>';
+            }).join('');
+            $('detailsPanel').hidden = false;
+        }
+        // Other products to add
+        var inBasket = ls.map(function (l) { return l.p.id; });
+        var others = SHOP.products.filter(function (p) { return inBasket.indexOf(p.id) < 0; });
+        $('moreProducts').innerHTML = others.length ? '<h3>' + (ls.length ? 'Add something else' : 'Our products') + '</h3><div class="products">' + others.map(function (p) {
+            return '<div class="product">' + (p.image ? '<img src="' + esc(p.image) + '" alt="">' : '') +
+                '<div class="product-name">' + esc(p.name) + '</div><div class="product-price">' + gbp(p.price) + '</div>' +
+                '<button class="btn-secondary" onclick="QDBasket.add(\'' + esc(p.id) + '\')">Add to basket</button></div>';
+        }).join('') + '</div>' : '';
+        renderTotals();
+    }
+
+    function renderTotals() {
+        var t = totals(), r = t.region;
+        if (SHOP.countries) renderCountriesPrices();
+        $('totals').innerHTML = '<div><span>Items (' + t.count + ')</span><span>' + gbp(t.sub) + '</span></div>' +
+            '<div><span>' + (r && r.type === 'collection' ? 'Collection' : 'Delivery') + '</span><span>' + (r ? (t.ship ? gbp(t.ship) : 'Free') : 'Choose above') + '</span></div>' +
+            '<div class="grand"><span>Total</span><span>' + gbp(t.total) + '</span></div>';
+    }
+
+    // Keep the option prices right when the number of items changes
+    function renderCountriesPrices() {
+        document.querySelectorAll('#shipOptions .ship-option').forEach(function (el) {
+            var r = SHOP.shipping.find(function (x) { return x.id === el.querySelector('input').value; });
+            var t = r ? totalsFor(r) : 0;
+            el.querySelector('.ship-price').textContent = t ? gbp(t) : 'Free';
+        });
+    }
+
+    function showError(el, msg) { el.textContent = msg; el.hidden = !msg; }
+
+    async function startCheckout(e) {
+        e.preventDefault();
+        showError($('formError'), '');
+        var r = region();
+        var body = {
+            items: QDBasket.items(),
+            country: COUNTRY,
+            region: r ? r.id : '',
+            shippingInfo: $('f-shipinfo').value,
+            customer: { name: $('f-name').value, email: $('f-email').value, phone: $('f-phone').value, note: $('f-note').value },
+            address: { line1: $('f-line1').value, line2: $('f-line2').value, city: $('f-city').value, county: $('f-county').value, postcode: $('f-postcode').value },
+        };
+        if (!body.country) return showError($('formError'), 'Please choose which country your order is going to.');
+        if (!body.region) return showError($('formError'), 'Please choose a delivery option.');
+        if (r.ask && r.askRequired && !body.shippingInfo.trim()) return showError($('formError'), 'Please fill in: ' + r.ask);
+        if (!body.customer.name.trim()) return showError($('formError'), 'Please enter your name.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customer.email.trim())) return showError($('formError'), 'Please enter a valid email address.');
+        if (r.type === 'delivery' && (!body.address.line1.trim() || !body.address.city.trim() || !body.address.postcode.trim())) return showError($('formError'), 'Please fill in your address: first line, town/city and postcode.');
+        try { sessionStorage.setItem('qdCheckoutDetails', JSON.stringify(body)); } catch (err) {}
+
+        $('continueBtn').disabled = true; $('continueBtn').textContent = 'Please wait…';
+        try {
+            var res = await fetch('/api/shop/checkout', { method: 'POST', headers: apiHeaders(), body: JSON.stringify(body) });
+            var data = await res.json().catch(function () { return {}; });
+            if (!res.ok) { showError($('formError'), data.error || 'Something went wrong. Please try again.'); if (data.fallbackUrl) $('fallback').hidden = false; return; }
+            ORDER = { orderId: data.orderId, key: data.key, total: data.total, email: body.customer.email.trim() };
+            showPayment(data);
+        } catch (err) {
+            showError($('formError'), 'Could not reach our server. Please check your connection and try again.');
+        } finally {
+            $('continueBtn').disabled = false; $('continueBtn').textContent = 'Continue to payment';
+        }
+    }
+
+    function showPayment(data) {
+        $('basketPanel').hidden = true; $('detailsPanel').hidden = true; $('payPanel').hidden = false;
+        $('paySummary').innerHTML = 'Order <strong>' + esc(ORDER.orderId) + '</strong> · Total to pay <strong>' + gbp(ORDER.total) + '</strong>';
+        showError($('payError'), ''); $('retryBtn').hidden = true;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (data.simulate) {
+            $('simulateBox').hidden = false;
+            if (ADMIN) $('simulateText').innerHTML = '<strong>Admin test order (' + esc(ADMIN.name) + '):</strong> only signed-in admins see this. Press the button to mark this order as paid without charging a card. It\'s tagged TEST, emails say [TEST], and stock isn\'t changed.' + (data.checkoutId ? ' Or pay for real with the card form above.' : '');
+        }
+        if (data.checkoutId) mountCard(data.checkoutId);
+    }
+
+    // Loads SumUp's card form script once, then shows the card form for this checkout
+    var sdkPromise = null;
+    function loadSdk() {
+        if (window.SumUpCard) return Promise.resolve();
+        if (!sdkPromise) sdkPromise = new Promise(function (resolve, reject) {
+            var s = document.createElement('script');
+            s.src = 'https://gateway.sumup.com/gateway/ecom/card/v2/sdk.js';
+            s.onload = resolve; s.onerror = function () { sdkPromise = null; reject(new Error('sdk')); };
+            document.head.appendChild(s);
+        });
+        return sdkPromise;
+    }
+    async function mountCard(checkoutId) {
+        $('sumup-card').innerHTML = '<p class="muted">Loading secure card form…</p>';
+        try { await loadSdk(); } catch (e) { $('sumup-card').innerHTML = ''; showError($('payError'), 'The card form could not load. Please refresh the page or try again.'); $('retryBtn').hidden = false; return; }
+        $('sumup-card').innerHTML = '';
+        if (card && card.unmount) { try { card.unmount(); } catch (e) {} }
+        card = SumUpCard.mount({
+            id: 'sumup-card',
+            checkoutId: checkoutId,
+            locale: 'en-GB',
+            email: ORDER.email,
+            onResponse: function (type, body) {
+                if (type === 'success' || type === 'error') confirmPayment();
+                else if (type === 'fail') { showError($('payError'), 'The payment was cancelled or timed out. You have not been charged.'); $('retryBtn').hidden = false; }
+            },
+        });
+    }
+
+    // Asks our server to check with SumUp that the money really arrived
+    async function confirmPayment(tries) {
+        tries = tries || 0;
+        try {
+            var res = await fetch('/api/shop/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ORDER.orderId, key: ORDER.key }) });
+            var data = await res.json().catch(function () { return {}; });
+            if (data.paid) return finished();
+            if (data.sumupStatus === 'PENDING' && tries < 5) return setTimeout(function () { confirmPayment(tries + 1); }, 2000);
+            showError($('payError'), "The payment didn't go through, so you have not been charged. Please check your card details and try again.");
+            $('retryBtn').hidden = false;
+        } catch (e) {
+            if (tries < 5) return setTimeout(function () { confirmPayment(tries + 1); }, 2000);
+            showError($('payError'), "We couldn't confirm your payment. Please don't pay again yet. Check your email for a confirmation, or contact us with order number " + ORDER.orderId + '.');
+        }
+    }
+
+    async function retryPayment() {
+        $('retryBtn').hidden = true; showError($('payError'), '');
+        var res = await fetch('/api/shop/pay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orderId: ORDER.orderId, key: ORDER.key }) });
+        var data = await res.json().catch(function () { return {}; });
+        if (data.paid || res.status === 409) return finished();
+        if (!res.ok) { showError($('payError'), data.error || 'Something went wrong.'); $('retryBtn').hidden = false; $('fallback').hidden = false; return; }
+        mountCard(data.checkoutId);
+    }
+
+    async function simulate() {
+        $('simulateBtn').disabled = true;
+        var res = await fetch('/api/shop/simulate-pay', { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ orderId: ORDER.orderId, key: ORDER.key }) });
+        var data = await res.json().catch(function () { return {}; });
+        $('simulateBtn').disabled = false;
+        if (data.paid) finished(); else showError($('payError'), data.error || 'Could not simulate the payment.');
+    }
+
+    function finished() {
+        QDBasket.clear();
+        try { sessionStorage.removeItem('qdCheckoutDetails'); } catch (e) {}
+        $('payPanel').hidden = true; $('basketPanel').hidden = true; $('detailsPanel').hidden = true; $('fallback').hidden = true;
+        $('donePanel').hidden = false;
+        $('doneId').textContent = ORDER.orderId;
+        $('doneEmail').textContent = ORDER.email;
+        $('doneTrack').href = 'track.html?order=' + encodeURIComponent(ORDER.orderId) + '&key=' + encodeURIComponent(ORDER.key);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function backToDetails() {
+        if (card && card.unmount) { try { card.unmount(); } catch (e) {} }
+        card = null; ORDER = null;
+        $('payPanel').hidden = true; $('simulateBox').hidden = true; $('basketPanel').hidden = false;
+        renderBasket();
+    }
+
+    async function init() {
+        try {
+            var res = await fetch('/api/shop');
+            SHOP = await res.json();
+            if (!res.ok || !SHOP.products) throw new Error();
+        } catch (e) {
+            $('basketLines').innerHTML = '<p class="form-error">The shop could not load. Please refresh the page.</p>';
+            return;
+        }
+        $('fallbackLink').href = SHOP.fallbackUrl;
+        await checkAdmin();
+        if (ADMIN) {
+            $('stagingBanner').hidden = false;
+            $('stagingBanner').innerHTML = '<strong>Signed in as admin (' + esc(ADMIN.name) + ').</strong> You can place a test order here and mark it paid without a card.';
+        }
+        if (SHOP.staging) {
+            $('stagingBanner').hidden = false;
+            $('stagingBanner').innerHTML = (ADMIN ? $('stagingBanner').innerHTML + '<br>' : '') + (SHOP.paymentsReady
+                ? '<strong>Staging site.</strong> Payments here use SumUp\'s test mode. Use test card <code>4200 0000 0000 0091</code>, any future expiry date and any 3-digit code.'
+                : '<strong>Staging site.</strong> SumUp isn\'t connected yet, so you can simulate a payment instead.');
+        }
+        if (!SHOP.paymentsReady && !SHOP.staging && !ADMIN) {
+            // Live site before SumUp keys are added: send people to the SumUp shop
+            LIVE_FALLBACK = true;
+            $('liveFallbackLink').href = SHOP.fallbackUrl;
+        }
+        $('otherCountry').textContent = (SHOP.texts && SHOP.texts.otherCountry) || '';
+        // Fill in anything they already typed this visit
+        try {
+            var saved = JSON.parse(sessionStorage.getItem('qdCheckoutDetails') || 'null');
+            if (saved) {
+                COUNTRY = saved.country || ''; OPTION = saved.region || '';
+                $('f-shipinfo').value = saved.shippingInfo || '';
+                ['name', 'email', 'phone', 'note'].forEach(function (k) { $('f-' + k).value = saved.customer[k] || ''; });
+                ['line1', 'line2', 'city', 'county', 'postcode'].forEach(function (k) { $('f-' + k).value = saved.address[k] || ''; });
+            }
+        } catch (e) {}
+        // ?add=shia-deal adds a product (used by Buy Now links)
+        var add = new URLSearchParams(location.search).get('add');
+        if (add && product(add)) { QDBasket.add(add); history.replaceState(null, '', 'basket.html'); }
+        if (!SHOP.countries.some(function (c) { return c.id === COUNTRY; })) { COUNTRY = ''; OPTION = ''; }
+        renderCountries();
+        renderBasket();
+    }
+
+    $('countrySelect').addEventListener('change', function () { pickCountry(this.value); });
+    $('detailsForm').addEventListener('submit', startCheckout);
+    $('retryBtn').addEventListener('click', retryPayment);
+    $('simulateBtn').addEventListener('click', simulate);
+    $('editBtn').addEventListener('click', backToDetails);
+    document.addEventListener('qdbasketchange', function () { if (SHOP && !ORDER) renderBasket(); });
+    init();
+    </script>
+</body>
+</html>

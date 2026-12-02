@@ -1103,9 +1103,12 @@
         .country-modal {
             background: #ffffff;
             border-radius: 20px;
-            padding: 2.5rem;
+            padding: 2rem 1.75rem 1.5rem;
             max-width: 420px;
-            width: 90%;
+            width: calc(100% - 32px);
+            max-height: calc(100vh - 32px);
+            max-height: calc(100dvh - 32px);
+            overflow-y: auto;
             text-align: center;
             position: relative;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
@@ -1177,6 +1180,48 @@
             transform: translateY(-2px);
             box-shadow: 0 6px 18px rgba(var(--gold-rgb), 0.2);
         }
+
+        /* Buy popup contents */
+        .buy-modal-logo { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; margin-bottom: 0.6rem; }
+        .country-modal .buy-modal-price { font-size: 1.4rem; font-weight: 700; color: #333; margin-bottom: 1.2rem; }
+        .country-modal .buy-modal-price span { font-size: 0.85rem; font-weight: 400; color: #888; }
+        .buy-qty { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.8rem; font-weight: 600; font-size: 0.95rem; color: #333; }
+        .buy-qty-stepper { display: flex; align-items: center; border: 2px solid #eeeeee; border-radius: 30px; }
+        .buy-qty-stepper button { width: 40px; height: 40px; border: none; background: none; font-size: 1.2rem; cursor: pointer; color: #333; }
+        .buy-qty-stepper span { min-width: 28px; text-align: center; font-weight: 700; }
+        .buy-add-btn {
+            width: 100%; padding: 1rem; border: none; border-radius: 30px; cursor: pointer;
+            background: linear-gradient(90deg, var(--gold), var(--gold2)); color: #1a1a2e;
+            font-family: 'Poppins', sans-serif; font-size: 1.05rem; font-weight: 700;
+            box-shadow: 0 8px 22px rgba(var(--gold-rgb), 0.35); transition: transform 0.15s ease;
+        }
+        .buy-add-btn:hover { transform: translateY(-2px); }
+        .country-modal .buy-ships { font-size: 0.8rem; color: #777; margin: 0.6rem 0 0; line-height: 1.45; }
+        .country-modal .buy-other { font-size: 0.8rem; color: #888; margin: 1rem 0 0; }
+        .country-modal .buy-other a { color: #a06a10; font-weight: 600; }
+
+        /* "Prefer to collect?" box under the shop option */
+        .local-buy {
+            margin-top: 1rem;
+            padding: 0.9rem 1.1rem;
+            border-radius: 14px;
+            background: #fff8ee;
+            text-align: left;
+            font-family: 'Poppins', sans-serif;
+        }
+        .local-buy .local-buy-title {
+            margin: 0 0 0.4rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #333333;
+        }
+        .local-buy .local-buy-row {
+            margin: 0.25rem 0 0;
+            font-size: 0.85rem;
+            color: #555555;
+            line-height: 1.45;
+        }
+        .local-buy a { color: #a06a10; font-weight: 600; }
 
         .country-label {
             font-family: 'Poppins', sans-serif;
@@ -1263,6 +1308,13 @@
         [data-theme="dark"] .country-modal p { color: #a09080; }
         [data-theme="dark"] .country-btn { background: #3a3a3a; border-color: #4a4a4a; }
         [data-theme="dark"] .country-btn:hover { background: #3e3220; border-color: var(--gold); }
+        [data-theme="dark"] .local-buy { background: #3e3220; }
+        [data-theme="dark"] .local-buy .local-buy-title { color: #e8d9c5; }
+        [data-theme="dark"] .local-buy .local-buy-row { color: #c9b8a3; }
+        [data-theme="dark"] .local-buy a, [data-theme="dark"] .country-modal .buy-other a { color: #e0a640; }
+        [data-theme="dark"] .country-modal .buy-modal-price, [data-theme="dark"] .buy-qty, [data-theme="dark"] .buy-qty-stepper button { color: #e8d9c5; }
+        [data-theme="dark"] .buy-qty-stepper { border-color: #4a4a4a; }
+        [data-theme="dark"] .buy-add-btn { color: #fff; }
         [data-theme="dark"] .country-label { color: #e8d9c5; }
         [data-theme="dark"] .country-sublabel { color: #a09080; }
         [data-theme="dark"] .country-label { color: #e8d9c5; }
@@ -1298,6 +1350,8 @@
             <li><a href="#cards">Cards</a></li>
             <li><a href="#preorder">Buy Now</a></li>
             <li><a href="#faq">FAQ</a></li>
+            <li><a href="basket.html">Basket</a></li>
+            <li><a href="track.html">Track Order</a></li>
             <li><a href="instagram.html">Instagram</a></li>
             <li><a href="contactus.html">Contact</a></li>
         </ul>
@@ -1421,7 +1475,7 @@
                 <!-- Left arrow button -->
                 <button class="slide-arrow prev" onclick="changeSlide(-1)">&#8249;</button>
                 <!-- The main slideshow image (changes via JavaScript) -->
-                <img src="backface (TO PRINT on Back of ALL cards).jpg" alt="Shia Deal Card Game" id="preorderSlideshow">
+                <img src="backofcard.jpg" alt="Shia Deal Card Game" id="preorderSlideshow">
                 <!-- Right arrow button -->
                 <button class="slide-arrow next" onclick="changeSlide(1)">&#8250;</button>
                 <!-- Dot indicators - one for each image -->
@@ -1475,7 +1529,7 @@
                     <span class="arrow">&#9660;</span>
                 </button>
                 <div class="faq-answer">
-                    <p>At the moment we only ship to the UK, US, Canada and Australia, but are looking into shipping to more countries in the future!</p>
+                    <p>We deliver to the UK, US, Canada, Australia and Tanzania (Dar es Salaam) from our online shop. In the US you can also collect a copy from <a href="https://www.oudhmania.com/products/shia-deal-card-game-where-faith-and-fun-meet" target="_blank" rel="noopener" style="color: var(--gold);">Oudhmania</a> in Orlando, Florida, and in Dar es Salaam you can send us a DM on <a href="https://www.instagram.com/qurandetectives/" target="_blank" rel="noopener" style="color: var(--gold);">Instagram</a> to get a copy. We're looking into more countries in the future!</p>
                 </div>
             </div>
             <div class="faq-item">
@@ -1526,20 +1580,34 @@
         </div>
     </section>
 
-    <!-- ========== COUNTRY SELECTOR MODAL ========== -->
+    <!-- ========== BUY POPUP (opens from Buy Now) ========== -->
     <div class="country-modal-overlay" id="countryModalOverlay" onclick="closeCountryModal()">
-        <div class="country-modal" onclick="event.stopPropagation()">
-            <button class="country-modal-close" onclick="closeCountryModal()">&#10005;</button>
-            <h3>Select Your Region</h3>
-            <p>Choose where you're ordering from</p>
-            <div class="country-options">
-                <button class="country-btn" onclick="goToCheckout('ukusau')">
-                    <span class="country-label">UK, US, Australia, Canada</span>
-                </button>
+        <div class="country-modal" role="dialog" aria-modal="true" aria-labelledby="buyModalTitle" onclick="event.stopPropagation()">
+            <button class="country-modal-close" onclick="closeCountryModal()" aria-label="Close">&#10005;</button>
+            <img src="SDlogo.jpeg" alt="" class="buy-modal-logo">
+            <h3 id="buyModalTitle">Shia Deal Card Game</h3>
+            <p class="buy-modal-price">£25.00 <span>+ shipping</span></p>
+
+            <!-- Delivery: add to basket -->
+            <div class="buy-qty" aria-label="Quantity">
+                <span>Quantity</span>
+                <div class="buy-qty-stepper">
+                    <button type="button" onclick="changeBuyQty(-1)" aria-label="One less">&minus;</button>
+                    <span id="buyQty">1</span>
+                    <button type="button" onclick="changeBuyQty(1)" aria-label="One more">+</button>
+                </div>
             </div>
-            <p style="margin-top: 1.2rem; font-size: 0.85rem; color: #888; text-align: center;">
-                Ordering from another country? Email us at <a href="mailto:qurandetectives@gmail.com" style="color: var(--gold);">qurandetectives@gmail.com</a>
-            </p>
+            <button class="buy-add-btn" onclick="goToCheckout()">Add to basket</button>
+            <p class="buy-ships">We deliver to the UK, US, Canada, Australia and Tanzania (Dar es Salaam). You choose delivery in the basket.</p>
+
+            <!-- Local ways to buy, besides ordering delivery from us -->
+            <div class="local-buy">
+                <p class="local-buy-title">Prefer to collect?</p>
+                <p class="local-buy-row"><strong>London (Stanmore) or Birmingham:</strong> add to basket and choose free collection.</p>
+                <p class="local-buy-row"><strong>Orlando, Florida:</strong> collect your copy from <a href="https://www.oudhmania.com/products/shia-deal-card-game-where-faith-and-fun-meet" target="_blank" rel="noopener">Oudhmania</a>.</p>
+                <p class="local-buy-row"><strong>Dar es Salaam:</strong> <a href="https://www.instagram.com/qurandetectives/" target="_blank" rel="noopener">DM us on Instagram @qurandetectives</a>.</p>
+            </div>
+            <p class="buy-other">Ordering from another country? Email us at <a href="mailto:qurandetectives@gmail.com">qurandetectives@gmail.com</a></p>
         </div>
     </div>
 
@@ -1748,19 +1816,31 @@
         };
 
         /* Open the country selector modal */
+        let buyQty = 1;
         function openCountryModal() {
+            buyQty = 1;
+            document.getElementById('buyQty').textContent = buyQty;
             document.getElementById('countryModalOverlay').classList.add('active');
+            document.body.style.overflow = 'hidden';      // stop the page scrolling behind the popup
         }
+        function changeBuyQty(n) {
+            buyQty = Math.max(1, Math.min(20, buyQty + n));
+            document.getElementById('buyQty').textContent = buyQty;
+        }
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCountryModal(); });
 
         /* Close the country selector modal */
         function closeCountryModal() {
             document.getElementById('countryModalOverlay').classList.remove('active');
+            document.body.style.overflow = '';
         }
 
-        /* Open the shop for the chosen country */
-        function goToCheckout(countryCode) {
+        /* Add Shia Deal to the basket and go to the basket page to pay.
+           (countryLinks above is the old SumUp shop link, still offered on the basket page as a backup.) */
+        function goToCheckout() {
             closeCountryModal();
-            window.open(countryLinks[countryCode], '_blank');
+            QDBasket.add('shia-deal', buyQty);
+            window.location.href = 'basket.html';
         }
 
         /* ============================================
@@ -1785,5 +1865,7 @@
         }
 
     </script>
+    <!-- Basket: keeps the basket in the browser and shows the basket button -->
+    <script src="shop.js?v=5"></script>
 </body>
 </html>
