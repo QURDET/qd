@@ -23,7 +23,7 @@ const EMAIL_DOMAIN   = 'qurandetectives.co.uk';
 const DEFAULT_EMAIL  = {
     senders: [{ address: 'contact@' + EMAIL_DOMAIN, name: "Qur'an Detectives" }],
     permissions: {},                       // { userId: ['address@qurandetectives.co.uk', ...] }
-    notifyTo: 'qurandetectives@gmail.com', // where Contact Us alerts go
+    notifyTo: 'enquiries@qurandetectives.co.uk', // where Contact Us alerts go
     signOff: 'Best Regards,',              // sign-off used on every email (set by builders)
     sent: [],                              // log of emails sent from the dashboard
 };
@@ -180,7 +180,6 @@ const DEFAULT_SHOP = {
         { id: 'GB-EVRI', country: 'GB', type: 'pickup', name: 'Evri ParcelShop or locker', description: 'Collect from a shop or locker near you.', first: 3.49, extra: 1.00, ask: 'Which ParcelShop or locker? (name and address)', askRequired: true, mapUrl: 'https://www.evri.com/find-a-parcelshop', mapLabel: 'Find a ParcelShop or locker', active: true },
         { id: 'GB-INPOST', country: 'GB', type: 'pickup', name: 'InPost locker', description: 'Pick up from a 24/7 locker.', first: 3.49, extra: 1.00, ask: 'Which locker? (locker ID or address)', askRequired: true, mapUrl: 'https://inpost.co.uk/lockers/', mapLabel: 'Find a locker', active: true },
         { id: 'GB-STANMORE', country: 'GB', type: 'collection', name: 'Collect from Stanmore', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
-        { id: 'GB-BIRMINGHAM', country: 'GB', type: 'collection', name: 'Collect from Birmingham', description: "Free. We'll email you when it's ready.", first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
         { id: 'US-HOME', country: 'US', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
         { id: 'CA-HOME', country: 'CA', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-10 working days.', first: 12.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
         { id: 'AU-HOME', country: 'AU', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-14 working days.', first: 14.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
@@ -489,6 +488,8 @@ export async function onRequest(context) {
         if (!d.email.permissions) d.email.permissions = {};
         if (!Array.isArray(d.email.sent)) d.email.sent = [];
         if (d.email.notifyTo === undefined) d.email.notifyTo = DEFAULT_EMAIL.notifyTo;
+        // Dec 2026: Contact Us alerts moved from the old gmail inbox to enquiries@ (once; can be changed back in Site Maintenance)
+        if (!d.email.notifyMoved) { if (d.email.notifyTo === 'qurandetectives@gmail.com') d.email.notifyTo = DEFAULT_EMAIL.notifyTo; d.email.notifyMoved = true; }
         if (typeof d.email.signOff !== 'string') d.email.signOff = DEFAULT_EMAIL.signOff;
         return d.email;
     }
@@ -566,6 +567,8 @@ export async function onRequest(context) {
             s.countries = JSON.parse(JSON.stringify(DEFAULT_SHOP.countries));
             s.shipping = JSON.parse(JSON.stringify(DEFAULT_SHOP.shipping));
         }
+        // Dec 2026: Birmingham collection stopped
+        s.shipping = s.shipping.filter(r => r.id !== 'GB-BIRMINGHAM');
         s.texts = { ...DEFAULT_SHOP.texts, ...(s.texts || {}) };
         return s;
     }
