@@ -359,6 +359,55 @@ function orderAddressText(o) {
     return [o.customer.name, a.line1, a.line2, a.city, a.county, a.postcode, a.country].filter(Boolean).join('\n') + info;
 }
 
+// ── Branded order emails (confirmation + status updates) ──
+// Table layout with inline styles so it looks right in Gmail, Outlook and Apple Mail.
+// e: { preheader, heading, badge, paragraphs[], o, showItems, details: [[label, text]], button: {url,label}, button2: {url,label}, contact, signOff }
+function orderEmailHtml(e) {
+    const o = e.o;
+    const BROWN = '#3b2412', GOLD = '#c88c1e', SOFT = '#fbf6ec', LINE = '#eadfca', MUTED = '#7a6a58';
+    const td = 'font-family:Arial,Helvetica,sans-serif;';
+    const p = t => `<p style="margin:0 0 14px;${td}font-size:15px;line-height:1.6;color:#2b2118">${escHtml(t).replace(/\n/g, '<br>')}</p>`;
+    const btn = (b, solid) => b ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px auto 0"><tr><td align="center" bgcolor="${solid ? GOLD : '#ffffff'}" style="border-radius:28px;${solid ? '' : 'border:2px solid ' + GOLD + ';'}">
+<a href="${escHtml(b.url)}" style="display:inline-block;padding:13px 30px;${td}font-size:15px;font-weight:bold;color:${solid ? '#ffffff' : GOLD};text-decoration:none;border-radius:28px">${escHtml(b.label)}</a></td></tr></table>` : '';
+    let items = '';
+    if (e.showItems) {
+        const row = (l, r, style = '') => `<tr><td style="${td}padding:9px 0;font-size:14px;color:#2b2118;border-bottom:1px solid ${LINE};${style}">${l}</td><td align="right" style="${td}padding:9px 0;font-size:14px;color:#2b2118;border-bottom:1px solid ${LINE};white-space:nowrap;${style}">${r}</td></tr>`;
+        items = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 6px">
+${o.items.map(i => row(`<strong>${escHtml(i.name)}</strong><br><span style="color:${MUTED};font-size:13px">Qty ${i.qty} × ${fmtGBP(i.price)}</span>`, fmtGBP(i.price * i.qty))).join('')}
+${row(`<span style="color:${MUTED}">${o.collection ? 'Collection' : 'Delivery'} · ${escHtml(o.regionName)}</span>`, o.shipping ? fmtGBP(o.shipping) : 'Free')}
+<tr><td style="${td}padding:12px 0 0;font-size:16px;font-weight:bold;color:${BROWN}">Total paid</td><td align="right" style="${td}padding:12px 0 0;font-size:18px;font-weight:bold;color:${BROWN}">${fmtGBP(o.total)}</td></tr></table>`;
+    }
+    const details = (e.details || []).filter(d => d && d[1]).map(([k, v]) =>
+        `<tr><td style="${td}padding:12px 16px;background:${SOFT};border-radius:10px">
+<div style="font-size:12px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:${GOLD};margin-bottom:4px">${escHtml(k)}</div>
+<div style="font-size:14px;line-height:1.55;color:#2b2118">${escHtml(v).replace(/\n/g, '<br>')}</div></td></tr><tr><td style="height:10px;line-height:10px;font-size:0">&nbsp;</td></tr>`).join('');
+    const social = SOCIAL.map(sc => `<a href="${sc.url}" style="color:${GOLD};text-decoration:none;font-weight:bold">${escHtml(sc.label)}</a>`).join('&nbsp;&nbsp;·&nbsp;&nbsp;');
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${escHtml(e.heading)}</title></head>
+<body style="margin:0;padding:0;background:#f3ece0">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escHtml(e.preheader || '')}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3ece0" style="background:#f3ece0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
+<tr><td align="center" bgcolor="${BROWN}" style="background:${BROWN};border-radius:18px 18px 0 0;padding:26px 20px 20px">
+<a href="${SITE}"><img src="${SITE}/email-logo.png" width="76" height="76" alt="Qur'an Detectives" style="display:block;border:0;width:76px;height:76px;border-radius:50%;margin:0 auto"></a>
+<div style="${td}font-size:13px;font-weight:bold;letter-spacing:.14em;text-transform:uppercase;color:#f5c430;margin-top:12px">Qur'an Detectives</div></td></tr>
+<tr><td bgcolor="#ffffff" style="background:#ffffff;padding:30px 28px 8px">
+${e.badge ? `<div style="text-align:center;margin-bottom:12px"><span style="display:inline-block;${td}font-size:12px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:${GOLD};background:${SOFT};border:1px solid ${LINE};border-radius:20px;padding:5px 14px">${escHtml(e.badge)}</span></div>` : ''}
+<h1 style="margin:0 0 6px;${td}font-size:24px;line-height:1.3;color:${BROWN};text-align:center">${escHtml(e.heading)}</h1>
+<div style="${td}font-size:14px;color:${MUTED};text-align:center;margin-bottom:22px">Order <strong style="color:${BROWN}">${escHtml(o.id)}</strong></div>
+${(e.paragraphs || []).filter(Boolean).map(p).join('')}
+${items}
+${details ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px">${details}</table>` : ''}
+<div style="padding:12px 0 6px">${btn(e.button, true)}${e.button2 ? '<div style="height:10px"></div>' + btn(e.button2, false) : ''}</div>
+<p style="margin:22px 0 4px;${td}font-size:15px;color:#2b2118">${escHtml(e.signOff || 'JazakAllah khair,')}</p>
+<p style="margin:0 0 26px;${td}font-size:15px;font-weight:bold;color:${BROWN}">The Qur'an Detectives Team</p>
+</td></tr>
+<tr><td bgcolor="${SOFT}" align="center" style="background:${SOFT};border-radius:0 0 18px 18px;padding:20px 24px;border-top:1px solid ${LINE}">
+<div style="${td}font-size:13px;line-height:1.6;color:${MUTED}">Questions about your order? Just reply to this email or write to <a href="mailto:${escHtml(e.contact)}" style="color:${GOLD};text-decoration:none;font-weight:bold">${escHtml(e.contact)}</a></div>
+<div style="${td}font-size:13px;margin-top:10px">${social}</div>
+<div style="${td}font-size:12px;margin-top:10px"><a href="${SITE}" style="color:${MUTED};text-decoration:none">${EMAIL_DOMAIN}</a></div>
+</td></tr></table></td></tr></table></body></html>`;
+}
+
 // ── Instagram (Instagram API with Instagram Login) ──
 const IG_API        = 'https://graph.instagram.com';
 const IG_CACHE_MINS = 30;     // fetch fresh posts from Instagram at most every 30 minutes
@@ -601,13 +650,19 @@ export async function onRequest(context) {
     async function sendOrderEmails(o, kind, extra) {
         const d = await readData();
         const cfg = emailCfg(d);
-        const contactAddr = contactAddress(d);
+        const contactAddr = 'enquiries@' + EMAIL_DOMAIN;   // where customers write about orders
         const from = `Qur'an Detectives Orders <orders@${EMAIL_DOMAIN}>`;
         const first = o.customer.name.split(/\s+/)[0].slice(0, 40);
         const jobs = [];
-        let subject, body;
+        let subject, body, card;
+        const deliverTo = o.collection ? null : [o.shipType === 'pickup' ? 'Sending to' : 'Delivering to', orderAddressText(o)];
         if (kind === 'paid') {
             subject = `Order ${o.id} confirmed`;
+            card = { preheader: `Thank you! We've received your payment for order ${o.id}.`, badge: 'Order confirmed', heading: `Thank you, ${first}!`,
+                paragraphs: [`Assalamu alaikum ${first},`, "We've received your payment and will get your order ready soon, insha'Allah.",
+                    o.collection ? "We'll email you as soon as it's ready to collect." : "We'll email you again when it's on its way."],
+                showItems: true, details: [o.collection ? (o.shippingInfo ? [o.shippingInfoLabel || 'Details', o.shippingInfo] : null) : deliverTo],
+                button: { url: trackLink(o), label: 'Track your order' } };
             body = `Assalamu alaikum ${first},\n\nThank you for your order! We've received your payment and will get it ready soon, insha'Allah.\n\nOrder number: ${o.id}\n\n${orderLinesText(o)}\n\n${o.collection ? "We'll email you when it's ready to collect." : (o.shipType === 'pickup' ? 'Sending to:\n' : 'Delivering to:\n') + orderAddressText(o)}\n\nTrack your order any time: ${trackLink(o)}`;
             if (cfg.notifyTo) {
                 const alert = buildEmail(`New paid order ${o.id}${o.test ? ' (TEST payment)' : ''}\n\n${orderLinesText(o)}\n\nCustomer: ${o.customer.name} <${o.customer.email}>${o.customer.phone ? '\nPhone: ' + o.customer.phone : ''}\n\n${orderAddressText(o)}${o.customer.note ? '\n\nNote from customer: ' + o.customer.note : ''}\n\nOpen the staff dashboard: ${SITE}/admin.html`);
@@ -629,10 +684,22 @@ export async function onRequest(context) {
             const t = o.tracking || {};
             const trackTxt = t.number ? `\n\nTracking number: ${t.number}${t.carrier ? ' (' + t.carrier + ')' : ''}${t.url ? '\nTrack the parcel: ' + t.url : ''}` : '';
             body = `Assalamu alaikum ${first},\n\n${line}${extra ? '\n\n' + extra : ''}${trackTxt}\n\nSee your order: ${trackLink(o)}`;
+            const headings = { processing: "We're preparing your order", packed: 'Your order is packed', shipped: 'Your order is on its way!', ready_to_collect: 'Ready to collect!',
+                delivered: 'Your order has arrived', collected: 'Thank you for collecting', cancelled: 'Your order was cancelled', refunded: 'Your order was refunded' };
+            const courier = kind === 'courier' && t.stage ? COURIER_STAGES[t.stage] : '';
+            card = { preheader: line, badge: courier || label,
+                heading: courier ? (t.stage === 'out_for_delivery' ? 'Out for delivery today!' : courier) : (headings[o.status] || label),
+                paragraphs: [`Assalamu alaikum ${first},`, line, extra || ''],
+                showItems: false,
+                details: [t.number ? ['Tracking number', `${t.number}${t.carrier ? ' (' + t.carrier + ')' : ''}`] : null,
+                          ['shipped', 'delivered'].includes(o.status) || courier ? deliverTo : null],
+                button: { url: trackLink(o), label: 'See your order' },
+                button2: t.url ? { url: t.url, label: `Track with ${t.carrier || 'the courier'}` } : null };
         }
         const msg = buildEmail(body, {
             signature: { signOff: cfg.signOff, name: "The Qur'an Detectives Team", email: contactAddr },
         });
+        try { msg.html = orderEmailHtml({ ...card, o, contact: contactAddr, signOff: cfg.signOff }); } catch (e) { console.error('Order email design failed, sending plain:', e.message); }
         if (o.test && !isStaging) subject = '[TEST] ' + subject;
         jobs.push(sendEmail(env, { from, to: [o.customer.email], reply_to: contactAddr, subject, text: msg.text, html: msg.html }));
         const rs = await Promise.allSettled(jobs);
