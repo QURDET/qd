@@ -838,6 +838,21 @@
             margin-bottom: 2.5rem;
         }
 
+        /* Special offer card (filled in from the shop settings, hidden when no offer is running) */
+        .offer-card { max-width: 800px; margin: 0 auto 2.5rem; padding: 1.6rem 5%; border-radius: 18px; text-align: center; background: #0b7a2a; color: #ffffff; }
+        .offer-card[hidden] { display: none; }
+        .offer-card h3 { font-family: 'Bely Display', serif; font-size: 1.8rem; line-height: 1.25; margin-bottom: 0.5rem; }
+        .offer-card p { font-size: 0.95rem; line-height: 1.55; }
+        .offer-tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin: 1.1rem 0; }
+        .offer-tiers div { background: #ffffff; color: #333333; border-radius: 12px; padding: 12px 6px; font-size: 0.85rem; }
+        .offer-tiers strong { display: block; font-size: 1.5rem; line-height: 1.3; color: #0b7a2a; }
+        .offer-card .offer-end { font-weight: 600; font-size: 0.9rem; }
+        .hero-offer { display: inline-block; margin-top: 1.4rem; padding: 10px 20px; border-radius: 30px; background: #0b7a2a; color: #ffffff; font-weight: 600; font-size: 0.95rem; text-decoration: none; }
+        .hero-offer[hidden] { display: none; }
+        .country-modal .buy-offer-note { color: #0b7a2a; font-size: 0.85rem; font-weight: 600; margin: 0 0 0.8rem; }
+        .country-modal .buy-offer-note[hidden] { display: none; }
+        [data-theme="dark"] .country-modal .buy-offer-note { color: #6fcf97; }
+
         .promo-preorder .code {
             background: #333333;
             color: #ffffff;
@@ -1377,6 +1392,7 @@
                 <a href="sdrescources.html" class="btn btn-secondary">Resources</a>
                 <a href="#preorder" class="btn btn-primary">Buy Now</a>
             </div>
+            <a href="#preorder" class="hero-offer" id="heroOffer" hidden></a>
         </div>
     </section>
 
@@ -1470,6 +1486,7 @@
     <section id="preorder">
         <h2 class="section-title">Buy Shia Deal Now</h2>
         <p class="section-subtitle">Buy a pack of Shia Deal cards, and become a caretaker for the holy lands</p>
+        <div class="offer-card" id="offerCard" hidden></div>
         <div class="preorder-container">
             <div class="preorder-image">
                 <!-- Left arrow button -->
@@ -1490,7 +1507,7 @@
             </div>
             <div class="preorder-details">
                 <h3>Shia Deal Card Game</h3>
-                <div class="price" style="margin-bottom:0;line-height:1;">£25.00 <span>+ shipping</span></div>
+                <div class="price" id="mainPrice" style="margin-bottom:0;line-height:1;">£25.00 <span>+ shipping</span></div>
 
                 <ul class="preorder-features">
                     <li>Complete deck with all card types</li>
@@ -1586,7 +1603,7 @@
             <button class="country-modal-close" onclick="closeCountryModal()" aria-label="Close">&#10005;</button>
             <img src="SDlogo.jpeg" alt="" class="buy-modal-logo">
             <h3 id="buyModalTitle">Shia Deal Card Game</h3>
-            <p class="buy-modal-price">£25.00 <span>+ shipping</span></p>
+            <p class="buy-modal-price" id="buyModalPrice">£25.00 <span>+ shipping</span></p>
 
             <!-- Delivery: add to basket -->
             <div class="buy-qty" aria-label="Quantity">
@@ -1597,6 +1614,7 @@
                     <button type="button" onclick="changeBuyQty(1)" aria-label="One more">+</button>
                 </div>
             </div>
+            <p class="buy-offer-note" id="buyOfferNote" hidden></p>
             <button class="buy-add-btn" onclick="goToCheckout()">Add to basket</button>
             <p class="buy-ships">We deliver to the UK, US, Canada, Australia and Tanzania (Dar es Salaam). You choose delivery in the basket.</p>
 
@@ -1813,13 +1831,62 @@
         function openCountryModal() {
             buyQty = 1;
             document.getElementById('buyQty').textContent = buyQty;
+            renderBuyPrice();
             document.getElementById('countryModalOverlay').classList.add('active');
             document.body.style.overflow = 'hidden';      // stop the page scrolling behind the popup
         }
         function changeBuyQty(n) {
             buyQty = Math.max(1, Math.min(20, buyQty + n));
             document.getElementById('buyQty').textContent = buyQty;
+            renderBuyPrice();
         }
+
+        /* ============================================
+           PRICE + SPECIAL OFFER
+           Both come from the shop settings (admin.html >
+           Orders > Prices & shipping), so the page always
+           matches the basket. If they can't be loaded, the
+           normal price written in the page stays.
+           ============================================ */
+        let shopProduct = null, shopOffer = null;
+        const gbp = n => '£' + Number(n).toFixed(2);
+        const escText = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+        function priceHtml(qty) {
+            const now = QDBasket.unitPrice(shopProduct, qty, shopOffer);
+            const was = now < shopProduct.price ? '<span><s>' + gbp(shopProduct.price) + '</s></span> ' : '';
+            return was + gbp(now) + (qty > 1 ? ' <span>each</span>' : '');
+        }
+        function renderBuyPrice() {
+            if (!shopProduct) return;
+            const total = QDBasket.unitPrice(shopProduct, buyQty, shopOffer) * buyQty;
+            document.getElementById('buyModalPrice').innerHTML = priceHtml(buyQty) + ' <span>' + (buyQty > 1 ? '· ' + gbp(total) + ' ' : '') + '+ shipping</span>';
+            const next = QDBasket.nextTier(shopProduct, buyQty, shopOffer);
+            const note = document.getElementById('buyOfferNote');
+            note.hidden = !next;
+            note.textContent = next ? 'Add ' + (next.qty - buyQty) + ' more to pay just ' + gbp(next.price) + ' each' : '';
+        }
+        async function loadPrices() {
+            let shop;
+            try { shop = await (await fetch('/api/shop')).json(); } catch (e) { return; }
+            shopProduct = (shop.products || []).find(p => p.id === 'shia-deal') || null;
+            if (!shopProduct) return;
+            shopOffer = shop.offer && shop.offer.productId === shopProduct.id ? shop.offer : null;
+            document.getElementById('mainPrice').innerHTML = priceHtml(1) + ' <span>+ shipping</span>';
+            renderBuyPrice();
+            if (!shopOffer) return;
+            const tiers = shopOffer.tiers, short = n => gbp(n).replace('.00', '');
+            const label = (t, i) => t.qty + (i === tiers.length - 1 ? ' or more sets' : t.qty === 1 ? ' set' : ' sets');
+            const end = shopOffer.endDate ? 'Offer ends ' + new Date(shopOffer.endDate + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) + '.' : 'Offer available for a limited time.';
+            const card = document.getElementById('offerCard');
+            card.innerHTML = '<h3>🌙 ' + escText(shopOffer.title) + '</h3><p>' + escText(shopOffer.text) + '</p><div class="offer-tiers">' +
+                tiers.map((t, i) => '<div>' + label(t, i) + '<strong>' + short(t.price) + '</strong>' + (t.qty > 1 ? 'each' : 'instead of ' + short(shopProduct.price)) + '</div>').join('') +
+                '</div><p class="offer-end">' + end + '</p>';
+            card.hidden = false;
+            const hero = document.getElementById('heroOffer');
+            hero.textContent = '🌙 ' + shopOffer.title + ': from ' + short(Math.min(...tiers.map(t => t.price))) + ' each';
+            hero.hidden = false;
+        }
+        document.addEventListener('DOMContentLoaded', loadPrices);   // after shop.js below has loaded
         document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeCountryModal(); });
 
         /* Close the country selector modal */
@@ -1859,6 +1926,6 @@
 
     </script>
     <!-- Basket: keeps the basket in the browser and shows the basket button -->
-    <script src="shop.js?v=5"></script>
+    <script src="shop.js?v=6"></script>
 </body>
 </html>
