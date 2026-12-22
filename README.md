@@ -43,7 +43,7 @@ All routes live under `/api/`. Main endpoints:
 
 - `GET /api/health`
 - Shop (public): `GET /api/shop`, `POST /api/shop/checkout`, `/api/shop/pay`, `/api/shop/confirm`, `/api/shop/track`, `/api/shop/sumup-webhook` (SumUp calls this; we always re-check the payment with SumUp), and on staging only `/api/shop/simulate-pay`
-- Orders (staff): `GET /api/orders`, `GET` / `PUT` / `DELETE /api/orders/:id`, `GET` / `PUT /api/shop/config` (prices and shipping)
+- Orders (staff): `GET /api/orders`, `GET` / `PUT` / `DELETE /api/orders/:id`, `GET` / `PUT /api/shop/config` (prices, special offer and shipping)
 - `GET` / `PUT /api/inventory`
 - `GET` / `PUT /api/users`
 - `POST /api/login`

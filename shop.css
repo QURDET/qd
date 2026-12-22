@@ -34,6 +34,8 @@ em { font-style: normal; color: var(--muted); font-size: .8rem; }
 .line { display: grid; grid-template-columns: 64px 1fr auto auto; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .line img, .line .noimg { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: var(--line); }
 .line-name { font-weight: 600; }
+.offer-note { color: #1a7f37; font-size: .82rem; font-weight: 600; margin-top: 2px; }
+[data-theme="dark"] .offer-note { color: #6fcf97; }
 .line-total { font-weight: 600; min-width: 64px; text-align: right; }
 .qty { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 20px; }
 .qty button { background: none; border: none; color: var(--text); width: 32px; height: 32px; font-size: 1.1rem; cursor: pointer; }

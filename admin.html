@@ -1243,6 +1243,20 @@
             <tbody id="ss-products"></tbody>
         </table></div>
         <button class="btn btn-outline btn-sm" onclick="ssAddRow('products')">+ Add product</button>
+        <h4 class="shop-set-h">Special offer</h4>
+        <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Shows on the Shia Deal page and home page, and changes the price in the basket. Each row is the price per item from that quantity upwards. Leave the end date empty to run it until you switch it off.</p>
+        <div id="ss-offer">
+            <div class="ss-row">
+                <label class="ss-on"><input type="checkbox" data-f="active"> On</label>
+                <select data-f="productId"></select>
+                <label>Last day <input type="date" data-f="endDate"></label>
+            </div>
+            <div class="ss-row"><input type="text" data-f="title" maxlength="80" placeholder="Offer name"></div>
+            <div class="ss-row"><input type="text" data-f="text" maxlength="300" placeholder="Short message (optional)"></div>
+            <div id="ss-tiers"></div>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="ssAddRow('tiers')">+ Add offer price</button>
+
         <h4 class="shop-set-h">Countries</h4>
         <p style="font-size:0.78rem;color:#9B7B6E;margin:-4px 0 8px">Customers pick one of these first. The note shows under it when picked (e.g. a local collection point). Tick "Message only" to stop online orders for that country and just show your message instead. Links and @instagram names become clickable.</p>
         <div style="overflow-x:auto"><table class="shop-set-table">
@@ -2284,6 +2298,15 @@ function ssRender() {
             <label class="ss-on" style="margin:6px 0 4px;font-size:0.78rem">${chk(c.messageOnly, 'messageOnly')} Message only: hide delivery and checkout, just show this message</label>
             <textarea data-f="message" rows="2" placeholder="e.g. DM us on Instagram @qurandetectives to get a copy" style="width:100%;padding:6px 8px;border:1.5px solid #E8D5C4;border-radius:8px;font-family:inherit;font-size:0.82rem">${escHtml(c.message || '')}</textarea></td>
         <td><button class="btn btn-outline btn-sm" onclick="ssRemove('countries', ${i})">✕</button></td></tr>`).join('');
+    const of = _shopCfg.offer || (_shopCfg.offer = { active: false, tiers: [] });
+    const offerEl = f => document.querySelector(`#ss-offer [data-f="${f}"]`);
+    offerEl('productId').innerHTML = _shopCfg.products.map(p => `<option value="${escHtml(p.id)}" ${p.id === of.productId ? 'selected' : ''}>${escHtml(p.name || p.id)}</option>`).join('');
+    offerEl('active').checked = !!of.active;
+    ['endDate', 'title', 'text'].forEach(f => { offerEl(f).value = of[f] || ''; });
+    document.getElementById('ss-tiers').innerHTML = of.tiers.map((t, i) => `<div class="ss-row">
+        <label>From <input type="number" step="1" min="1" data-t="qty" value="${Number(t.qty) || 1}"> items</label>
+        <label>Price each £ <input type="number" step="0.01" min="0" data-t="price" value="${Number(t.price || 0).toFixed(2)}"></label>
+        <button class="btn btn-outline btn-sm" onclick="ssRemove('tiers', ${i})" title="Remove">✕</button></div>`).join('');
     const countryOpts = v => _shopCfg.countries.map(c => `<option value="${escHtml(c.id)}" ${c.id === v ? 'selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
     const typeOpts = v => [['delivery', 'Home delivery'], ['pickup', 'Locker / ParcelShop'], ['collection', 'Collection']]
         .map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
@@ -2316,6 +2339,8 @@ function ssCollect() {
     const ship = [..._shopCfg.shipping];
     document.querySelectorAll('#ss-shipping .ss-ship').forEach(el => { ship[+el.dataset.i] = readEl(el, { id: el.dataset.id }); });
     _shopCfg.shipping = ship;
+    _shopCfg.offer = readEl(document.getElementById('ss-offer'), {});
+    _shopCfg.offer.tiers = [...document.querySelectorAll('#ss-tiers .ss-row')].map(row => ({ qty: Number(row.querySelector('[data-t="qty"]').value), price: Number(row.querySelector('[data-t="price"]').value) }));
     _shopCfg.texts = { otherCountry: document.getElementById('ss-other-country').value };
     _shopCfg.wallets = { googlePayMerchantId: document.getElementById('ss-gpay-id').value.trim(), googlePayMerchantName: document.getElementById('ss-gpay-name').value.trim(), appleDomainFile: document.getElementById('ss-apple-file').value.trim() };
 }
@@ -2323,11 +2348,12 @@ function ssAddRow(kind) {
     ssCollect();
     const id = (kind === 'products' ? 'product-' : 'ship-') + Date.now().toString(36);
     if (kind === 'products') _shopCfg.products.push({ id, name: '', price: 0, image: '', sku: '', active: true });
+    else if (kind === 'tiers') _shopCfg.offer.tiers.push({ qty: _shopCfg.offer.tiers.length + 1, price: 0 });
     else if (kind === 'countries') _shopCfg.countries.push({ id: '', name: '', note: '', messageOnly: false, message: '', active: true });
     else _shopCfg.shipping.push({ id, country: (_shopCfg.countries[0] || {}).id || '', type: 'delivery', name: '', description: '', first: 0, extra: 0, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true });
     ssRender();
 }
-function ssRemove(kind, i) { ssCollect(); _shopCfg[kind].splice(i, 1); ssRender(); }
+function ssRemove(kind, i) { ssCollect(); (kind === 'tiers' ? _shopCfg.offer.tiers : _shopCfg[kind]).splice(i, 1); ssRender(); }
 async function saveShopSettings() {
     ssCollect();
     const r = await api('/api/shop/config', { method: 'PUT', body: JSON.stringify(_shopCfg) });
