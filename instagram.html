@@ -295,13 +295,14 @@
         [data-theme="dark"] .ig-skeleton { background: linear-gradient(90deg, #241b14 25%, #2e2219 50%, #241b14 75%); background-size: 200% 100%; }
         [data-theme="dark"] footer { background: #241b14; color: #9E8071; }
     </style>
+    <link rel="stylesheet" href="qd-brand.css">
 </head>
 <body>
 
     <nav>
         <a class="nav-brand" href="index.html">
             <img src="qdlogo.jpg" alt="Qur'an Detectives Logo">
-            <span>Qur'an Detectives</span>
+            <span class="qd-name">Qur'an Detectives</span>
         </a>
         <button class="hamburger" onclick="toggleMenu()">
             <span></span>
@@ -425,7 +426,7 @@
             document.getElementById('ig-profile').innerHTML =
                 '<div class="ig-profile">' +
                     (p.picture ? '<img class="ig-avatar" src="' + esc(p.picture) + '" alt="">' : '<img class="ig-avatar" src="qdlogo.jpg" alt="">') +
-                    '<div class="ig-who"><h2>' + esc(p.name || "Qur'an Detectives") + '</h2>' +
+                    '<div class="ig-who"><h2' + (!p.name || /^qur['’]?an detectives$/i.test(p.name.trim()) ? ' class="qd-name"' : '') + '>' + esc(p.name || "Qur'an Detectives") + '</h2>' +
                         '<div class="ig-handle">@' + esc(p.username) + '</div>' +
                         '<div class="ig-stats"><span><strong>' + fmtNum(p.postCount) + '</strong> posts</span>' +
                         (p.followers != null ? '<span><strong>' + fmtNum(p.followers) + '</strong> followers</span>' : '') + '</div></div>' +
@@ -439,7 +440,7 @@
             document.getElementById('ig-profile').innerHTML =
                 '<div class="ig-profile">' +
                     '<img class="ig-avatar" src="qdlogo.jpg" alt="">' +
-                    '<div class="ig-who"><h2>Qur\'an Detectives</h2><div class="ig-handle">@qurandetectives</div></div>' +
+                    '<div class="ig-who"><h2 class="qd-name">Qur\'an Detectives</h2><div class="ig-handle">@qurandetectives</div></div>' +
                     '<a class="ig-follow" href="' + IG_URL + '" target="_blank" rel="noopener">Follow us on Instagram ↗</a>' +
                 '</div>';
         }
