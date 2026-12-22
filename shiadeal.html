@@ -846,6 +846,7 @@
         .offer-tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin: 1.1rem 0; }
         .offer-tiers div { background: #ffffff; color: #333333; border-radius: 12px; padding: 12px 6px; font-size: 0.85rem; }
         .offer-tiers strong { display: block; font-size: 1.5rem; line-height: 1.3; color: #0b7a2a; }
+        .offer-tiers small { font-size: 0.55em; color: #333333; }
         .offer-card .offer-end { font-weight: 600; font-size: 0.9rem; }
         .country-modal .buy-offer-note { color: #0b7a2a; font-size: 0.85rem; font-weight: 600; margin: 0 0 0.8rem; }
         .country-modal .buy-offer-note[hidden] { display: none; }
@@ -1875,12 +1876,12 @@
             renderBuyPrice();
             if (!shopOffer) return;
             const tiers = shopOffer.tiers, short = n => gbp(n).replace('.00', '');
-            const label = (t, i) => t.qty + (i === tiers.length - 1 ? ' or more sets' : t.qty === 1 ? ' set' : ' sets');
+            const label = (t, i) => t.qty + (i === tiers.length - 1 ? '+ sets' : t.qty === 1 ? ' set' : ' sets');
             const end = shopOffer.endDate ? 'Offer ends ' + new Date(shopOffer.endDate + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }) + '.' : 'Offer available for a limited time.';
             const card = document.getElementById('offerCard');
             card.innerHTML = '<h3>🌙 ' + escText(shopOffer.title) + '</h3><p>' + escText(shopOffer.text) + '</p><div class="offer-tiers">' +
-                tiers.map((t, i) => '<div>' + label(t, i) + '<strong>' + short(t.price) + '</strong>' + (t.qty > 1 ? 'each' : 'instead of ' + short(shopProduct.price)) + '</div>').join('') +
-                '</div><p class="offer-end">' + end + '</p>';
+                tiers.map((t, i) => '<div><strong>' + short(t.price) + ' <small>each</small></strong>' + label(t, i) + '</div>').join('') +
+                '</div><p class="offer-end">Normally ' + short(shopProduct.price) + ' each. ' + end + '</p>';
             card.hidden = false;
         }
         document.addEventListener('DOMContentLoaded', loadPrices);   // after shop.js below has loaded
@@ -1924,6 +1925,6 @@
     </script>
     <!-- Basket: keeps the basket in the browser and shows the basket button -->
     <script src="shop.js?v=6"></script>
-    <script src="offer-banner.js?v=1"></script>
+    <script src="offer-banner.js?v=2"></script>
 </body>
 </html>
