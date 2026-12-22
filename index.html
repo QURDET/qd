@@ -254,7 +254,6 @@
         /* Track-your-order banner: same shape as the Instagram one, in gold */
         .track-banner { background: linear-gradient(90deg, #c88c1e, #f5c430) !important; color: #fff; }
         .track-banner:hover { box-shadow: 0 12px 30px rgba(200, 140, 30, 0.35); }
-        .offer-banner { background: #0b7a2a !important; color: #fff; }
         .track-banner .ig-icon { font-size: 1.5rem; }
         [data-theme="dark"] .track-banner { background: linear-gradient(90deg, #a06a10, #c47f0a) !important; }
         .ig-icon {
@@ -401,6 +400,9 @@
         </ul>
     </nav>
 
+    <!-- ── Special offer banner: filled in by offer-banner.js, hidden when no offer is running ── -->
+    <a id="offerBanner" class="offer-top" href="shiadeal.html#preorder" hidden></a>
+
     <!-- ── Hero section: main landing content with logo, title and Shia Deal button ── -->
     <section class="hero">
         <div class="content">
@@ -421,29 +423,6 @@
 
         </div>
     </section>
-
-    <!-- ── Special offer: filled in from the shop settings ── -->
-    <a href="shiadeal.html#preorder" class="ig-banner offer-banner" id="offerBanner" style="display:none">
-        <span class="ig-icon" aria-hidden="true">🌙</span>
-        <span class="ig-text">
-            <strong id="offerTitle"></strong>
-            <span class="ig-sub" id="offerSub"></span>
-        </span>
-        <span class="ig-cta">Buy →</span>
-    </a>
-    <script>
-    // Special offer from the shop settings; stays hidden when no offer is running
-    fetch('/api/shop').then(function (r) { return r.json(); }).then(function (shop) {
-        var o = shop.offer;
-        if (!o) return;
-        var gbp = function (n) { return '£' + Number(n).toFixed(2).replace('.00', ''); };
-        document.getElementById('offerTitle').textContent = o.title;
-        document.getElementById('offerSub').textContent = 'Shia Deal: ' + o.tiers.map(function (t, i) {
-            return t.qty + (i === o.tiers.length - 1 ? '+ sets ' : t.qty === 1 ? ' set ' : ' sets ') + gbp(t.price) + (t.qty > 1 ? ' each' : '');
-        }).join(', ');
-        document.getElementById('offerBanner').style.display = '';
-    }).catch(function () {});
-    </script>
 
     <!-- ── Track your order: quick link to the order tracking page ── -->
     <a href="track.html" class="ig-banner track-banner">
@@ -509,5 +488,6 @@
         document.addEventListener('DOMContentLoaded', updateThemeBtn);
     </script>
 
+    <script src="offer-banner.js?v=1"></script>
 </body>
 </html>
