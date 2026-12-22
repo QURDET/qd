@@ -9,7 +9,7 @@
     <link rel="icon" type="image/jpeg" href="qdlogo.jpg">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
     <!-- Shared shop styles for the basket and order tracking pages -->
-    <link rel="stylesheet" href="shop.css?v=5">
+    <link rel="stylesheet" href="shop.css?v=6">
 </head>
 <body data-no-basket-button>
     <header class="shop-top">
@@ -108,7 +108,7 @@
         <p class="fallback" id="fallback" hidden>Having trouble? You can also <a id="fallbackLink" href="#" target="_blank" rel="noopener">buy from our SumUp shop</a>.</p>
     </main>
 
-    <script src="shop.js?v=5"></script>
+    <script src="shop.js?v=6"></script>
     <script>
     function toggleTheme() {
         var dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -152,6 +152,14 @@
     function lines() {
         return QDBasket.items().map(function (i) { var p = product(i.id); return p ? { p: p, qty: i.qty } : null; }).filter(Boolean);
     }
+    function unit(l) { return QDBasket.unitPrice(l.p, l.qty, SHOP.offer); }
+    // Offer name and "add one more" nudge under a basket line
+    function offerNote(l) {
+        if (!SHOP.offer || SHOP.offer.productId !== l.p.id) return '';
+        var next = QDBasket.nextTier(l.p, l.qty, SHOP.offer);
+        return '<div class="offer-note">🌙 ' + esc(SHOP.offer.title) + (next ? '<br>Add ' + (next.qty - l.qty) + ' more to pay just ' + gbp(next.price) + ' each' : '') + '</div>';
+    }
+    function priceHtml(p, now) { return (now < p.price ? '<s>' + gbp(p.price) + '</s> ' : '') + gbp(now); }
     var COUNTRY = '', OPTION = '', LIVE_FALLBACK = false;
     function region() { return SHOP.shipping.find(function (r) { return r.id === OPTION && r.country === COUNTRY; }); }
 
@@ -203,7 +211,7 @@
     function pickOption(id) { OPTION = id; renderCountries(); renderTotals(); }
     function totals() {
         var ls = lines(), count = ls.reduce(function (s, l) { return s + l.qty; }, 0);
-        var sub = ls.reduce(function (s, l) { return s + l.p.price * l.qty; }, 0);
+        var sub = ls.reduce(function (s, l) { return s + unit(l) * l.qty; }, 0);
         var r = region();
         var ship = r && count ? r.first + r.extra * (count - 1) : 0;
         return { sub: sub, ship: ship, total: sub + ship, count: count, region: r };
@@ -218,11 +226,11 @@
             $('basketLines').innerHTML = ls.map(function (l) {
                 return '<div class="line">' +
                     (l.p.image ? '<img src="' + esc(l.p.image) + '" alt="">' : '<div class="noimg"></div>') +
-                    '<div class="line-info"><div class="line-name">' + esc(l.p.name) + '</div><div class="muted small">' + gbp(l.p.price) + ' each</div>' +
+                    '<div class="line-info"><div class="line-name">' + esc(l.p.name) + '</div><div class="muted small">' + priceHtml(l.p, unit(l)) + ' each</div>' + offerNote(l) +
                     '<button class="btn-link small" onclick="QDBasket.remove(\'' + esc(l.p.id) + '\')">Remove</button></div>' +
                     '<div class="qty"><button aria-label="One less" onclick="QDBasket.setQty(\'' + esc(l.p.id) + '\',' + (l.qty - 1) + ')">−</button>' +
                     '<span>' + l.qty + '</span><button aria-label="One more" onclick="QDBasket.setQty(\'' + esc(l.p.id) + '\',' + (l.qty + 1) + ')">+</button></div>' +
-                    '<div class="line-total">' + gbp(l.p.price * l.qty) + '</div></div>';
+                    '<div class="line-total">' + gbp(unit(l) * l.qty) + '</div></div>';
             }).join('');
             $('detailsPanel').hidden = false;
         }
@@ -231,7 +239,7 @@
         var others = SHOP.products.filter(function (p) { return inBasket.indexOf(p.id) < 0; });
         $('moreProducts').innerHTML = others.length ? '<h3>' + (ls.length ? 'Add something else' : 'Our products') + '</h3><div class="products">' + others.map(function (p) {
             return '<div class="product">' + (p.image ? '<img src="' + esc(p.image) + '" alt="">' : '') +
-                '<div class="product-name">' + esc(p.name) + '</div><div class="product-price">' + gbp(p.price) + '</div>' +
+                '<div class="product-name">' + esc(p.name) + '</div><div class="product-price">' + priceHtml(p, QDBasket.unitPrice(p, 1, SHOP.offer)) + '</div>' +
                 '<button class="btn-secondary" onclick="QDBasket.add(\'' + esc(p.id) + '\')">Add to basket</button></div>';
         }).join('') + '</div>' : '';
         renderTotals();

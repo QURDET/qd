@@ -185,6 +185,14 @@ const DEFAULT_SHOP = {
         { id: 'AU-HOME', country: 'AU', type: 'delivery', name: 'Tracked delivery', description: 'Usually 7-14 working days.', first: 14.99, extra: 3.00, ask: '', askRequired: false, mapUrl: '', mapLabel: '', active: true },
         { id: 'TZ-HOME', country: 'TZ', type: 'delivery', name: 'Delivery in Dar es Salaam', description: '', first: 14.99, extra: 3.00, ask: 'Directions for the driver (landmark, building, floor)', askRequired: false, mapUrl: '', mapLabel: '', active: true },
     ],
+    // Quantity offer on one product. tiers: from `qty` sets upwards, each set costs `price`.
+    // endDate = last day of the offer (YYYY-MM-DD, UK time), empty = until switched off in admin.
+    offer: {
+        active: true, productId: 'shia-deal', title: '13th Rajab Special Offer',
+        text: "In honour of the blessed birth anniversary of our beloved Amir al-Mu'mineen, Imam Ali (AS). The more you get, the more you save!",
+        tiers: [{ qty: 1, price: 20 }, { qty: 2, price: 18 }, { qty: 3, price: 15 }],
+        endDate: '',
+    },
     // Other checkout wording
     texts: {
         otherCountry: 'Ordering from another country? Email us at enquiries@qurandetectives.co.uk',
@@ -278,6 +286,19 @@ async function track17(env, path, body) {
 const money = n => Math.round(Number(n) * 100) / 100;
 const fmtGBP = n => '£' + money(n).toFixed(2);
 
+// The offer if it is running right now, otherwise null
+function currentOffer(shop) {
+    const o = shop.offer;
+    if (!o || !o.active || !Array.isArray(o.tiers) || !o.tiers.length) return null;
+    if (o.endDate && new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) > o.endDate) return null;
+    return o;
+}
+// Price of one item when buying `qty` of them (shop.js does the same sum for display)
+function unitPrice(p, qty, offer) {
+    const tiers = offer && offer.productId === p.id ? offer.tiers.filter(t => qty >= t.qty) : [];
+    return money(Math.min(p.price, ...tiers.map(t => t.price)));
+}
+
 function newOrderId() {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const bytes = crypto.getRandomValues(new Uint8Array(6));
@@ -300,6 +321,8 @@ function priceBasket(shop, items, regionId, countryId) {
         if (existing) existing.qty += qty; else lines.push({ id: p.id, name: p.name, price: money(p.price), qty, sku: p.sku || '' });
     }
     if (!lines.length) throw new Error('Your basket is empty.');
+    const offer = currentOffer(shop);
+    for (const l of lines) l.price = unitPrice(l, l.qty, offer);
     const country = shop.countries.find(c => c.id === countryId && c.active !== false);
     if (!country) throw new Error('Please choose which country your order is going to.');
     if (country.messageOnly) throw new Error(country.message || "We can't take online orders for this country.");
@@ -570,6 +593,7 @@ export async function onRequest(context) {
         // Dec 2026: Birmingham collection stopped
         s.shipping = s.shipping.filter(r => r.id !== 'GB-BIRMINGHAM');
         s.texts = { ...DEFAULT_SHOP.texts, ...(s.texts || {}) };
+        if (!s.offer) s.offer = JSON.parse(JSON.stringify(DEFAULT_SHOP.offer));
         s.wallets = { googlePayMerchantId: '', googlePayMerchantName: '', appleDomainFile: '', ...(s.wallets || {}) };
         return s;
     }
@@ -1282,7 +1306,9 @@ export async function onRequest(context) {
         // GET /api/shop — products, shipping options and whether card payment is switched on
         if (route === 'shop' && method === 'GET') {
             const shop = await readShop();
+            const offer = currentOffer(shop);
             return json({
+                offer: offer ? { productId: offer.productId, title: offer.title, text: offer.text || '', tiers: offer.tiers, endDate: offer.endDate || '' } : null,
                 products: shop.products.filter(p => p.active !== false).map(p => ({ id: p.id, name: p.name, price: money(p.price), image: p.image || '', description: p.description || '' })),
                 countries: shop.countries.filter(c => c.active !== false && (c.messageOnly || shop.shipping.some(r => r.country === c.id && r.active !== false)))
                     .map(c => ({ id: c.id, name: c.name, note: c.note || '', messageOnly: !!c.messageOnly, message: c.messageOnly ? (c.message || '') : '' })),
@@ -1520,11 +1546,20 @@ export async function onRequest(context) {
             const gpayId = cleanStr(w.googlePayMerchantId, 60);
             if (gpayId && !/^[A-Za-z0-9_-]+$/.test(gpayId)) return json({ error: 'The Google Pay merchant ID should be letters and numbers only (it starts with BCR2DN…).' }, 400);
             const wallets = { googlePayMerchantId: gpayId, googlePayMerchantName: cleanStr(w.googlePayMerchantName, 80), appleDomainFile: appleFile };
+            // Settings pages opened before offers existed don't send one: keep what is saved
+            const of = b.offer || (await readShop()).offer;
+            const offer = {
+                active: !!of.active, productId: slug(of.productId), title: cleanStr(of.title, 80), text: cleanStr(of.text, 300),
+                tiers: (Array.isArray(of.tiers) ? of.tiers : []).map(t => ({ qty: Math.floor(Number(t.qty)), price: money(t.price) }))
+                    .filter(t => t.qty >= 1 && t.price > 0).sort((x, y) => x.qty - y.qty),
+                endDate: /^\d{4}-\d{2}-\d{2}$/.test(of.endDate || '') ? of.endDate : '',
+            };
+            if (offer.active && (!offer.title || !offer.tiers.length || !products.some(p => p.id === offer.productId))) return json({ error: 'The offer needs a name, a product and at least one price. Or switch it off.' }, 400);
             if (!products.length || !countries.length || !shipping.length) return json({ error: 'You need at least one product, one country and one delivery option.' }, 400);
             const ids = new Set();
             for (const r of shipping) { if (ids.has(r.id)) return json({ error: 'Two delivery options have the same ID: ' + r.id }, 400); ids.add(r.id); }
-            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts, wallets }));
-            return json({ products, countries, shipping, texts, wallets });
+            await env.QD_DATA.put('shop:config', JSON.stringify({ products, countries, shipping, texts, wallets, offer }));
+            return json({ products, countries, shipping, texts, wallets, offer });
         }
 
         // GET /api/inventory

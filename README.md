@@ -32,6 +32,7 @@ The site is hosted on **Cloudflare Pages**.
 ## Assets
 
 - `shop.js` / `shop.css`: the basket (kept in the browser) and the shared look of the basket and tracking pages.
+- `offer-banner.js`: the big special offer banner at the top of the home and Shia Deal pages.
 - `cards/`: Shia Deal card images. The prefix shows the card type: `action_`, `money_`, `property_`, `rent_`, `wild_`.
 - `backface (TO PRINT on Back of ALL cards).pdf`: the print-ready back of every card.
 - `Bely Display.ttf`: the site font.
@@ -43,7 +44,7 @@ All routes live under `/api/`. Main endpoints:
 
 - `GET /api/health`
 - Shop (public): `GET /api/shop`, `POST /api/shop/checkout`, `/api/shop/pay`, `/api/shop/confirm`, `/api/shop/track`, `/api/shop/sumup-webhook` (SumUp calls this; we always re-check the payment with SumUp), and on staging only `/api/shop/simulate-pay`
-- Orders (staff): `GET /api/orders`, `GET` / `PUT` / `DELETE /api/orders/:id`, `GET` / `PUT /api/shop/config` (prices and shipping)
+- Orders (staff): `GET /api/orders`, `GET` / `PUT` / `DELETE /api/orders/:id`, `GET` / `PUT /api/shop/config` (prices, special offer and shipping)
 - `GET` / `PUT /api/inventory`
 - `GET` / `PUT /api/users`
 - `POST /api/login`

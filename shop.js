@@ -20,6 +20,8 @@
         document.dispatchEvent(new CustomEvent('qdbasketchange'));
     }
 
+    function offerTiers(id, offer) { return offer && offer.productId === id ? offer.tiers : []; }
+
     var QDBasket = {
         items: read,
         count: function () { return read().reduce(function (s, i) { return s + i.qty; }, 0); },
@@ -37,6 +39,16 @@
         },
         remove: function (id) { write(read().filter(function (i) { return i.id !== id; })); },
         clear: function () { write([]); },
+        // Price of one item when buying `qty`, with the current offer from /api/shop.
+        // Only for display: the server works out the real price again at checkout.
+        unitPrice: function (p, qty, offer) {
+            return offerTiers(p.id, offer).reduce(function (best, t) { return qty >= t.qty ? Math.min(best, t.price) : best; }, p.price);
+        },
+        // The next quantity that makes each item cheaper, or null
+        nextTier: function (p, qty, offer) {
+            var now = QDBasket.unitPrice(p, qty, offer);
+            return offerTiers(p.id, offer).find(function (t) { return t.qty > qty && t.price < now; }) || null;
+        },
     };
     window.QDBasket = QDBasket;
 
