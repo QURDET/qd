@@ -32,6 +32,7 @@ The site is hosted on **Cloudflare Pages**.
 ## Assets
 
 - `shop.js` / `shop.css`: the basket (kept in the browser) and the shared look of the basket and tracking pages.
+- `offer-banner.js`: the big special offer banner at the top of the home and Shia Deal pages.
 - `cards/`: Shia Deal card images. The prefix shows the card type: `action_`, `money_`, `property_`, `rent_`, `wild_`.
 - `backface (TO PRINT on Back of ALL cards).pdf`: the print-ready back of every card.
 - `Bely Display.ttf`: the site font.
