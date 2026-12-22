@@ -412,7 +412,7 @@ ${row(`<span style="color:${MUTED}">${o.collection ? 'Collection' : 'Delivery'} 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px">
 <tr><td align="center" bgcolor="${BROWN}" style="background:${BROWN};border-radius:18px 18px 0 0;padding:26px 20px 20px">
 <a href="${SITE}"><img src="${SITE}/email-logo.png" width="76" height="76" alt="Qur'an Detectives" style="display:block;border:0;width:76px;height:76px;border-radius:50%;margin:0 auto"></a>
-<img src="${SITE}/email-name.png" width="200" height="22" alt="Qur'an Detectives" style="display:block;border:0;width:200px;height:22px;margin:12px auto 0;${td}font-size:13px;font-weight:bold;letter-spacing:.14em;text-transform:uppercase;color:#f5c430"></td></tr>
+<div style="${td}font-size:13px;font-weight:bold;letter-spacing:.14em;text-transform:uppercase;color:#f5c430;margin-top:12px">Qur'an Detectives</div></td></tr>
 <tr><td bgcolor="#ffffff" style="background:#ffffff;padding:30px 28px 8px">
 ${e.badge ? `<div style="text-align:center;margin-bottom:12px"><span style="display:inline-block;${td}font-size:12px;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;color:${GOLD};background:${SOFT};border:1px solid ${LINE};border-radius:20px;padding:5px 14px">${escHtml(e.badge)}</span></div>` : ''}
 <h1 style="margin:0 0 6px;${td}font-size:24px;line-height:1.3;color:${BROWN};text-align:center">${escHtml(e.heading)}</h1>
