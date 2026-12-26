@@ -665,6 +665,26 @@
         .email-panel { display: none; } .email-panel.active { display: block; }
         .inbox-item { display: grid; grid-template-columns: 10px 1fr auto; gap: 12px; align-items: start; padding: 14px 20px; border-bottom: 1px solid #F5EDE5; cursor: pointer; }
         .inbox-item:hover { background: #FAF6F1; }
+        .inbox-item.pickable { grid-template-columns: 20px 10px 1fr auto; }
+        .inbox-item input, .inbox-pick-all input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: #7B3F5E; cursor: pointer; }
+        .inbox-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid #F5EDE5; min-height: 52px; }
+        .inbox-pick-all { display: flex; gap: 12px; align-items: center; font-size: 0.84rem; color: #5C4033; cursor: pointer; margin-right: auto; }
+        .inbox-pick-all input { margin: 0; }
+        .rule-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid #F5EDE5; }
+        .rule-row .r-addr { font-size: 0.88rem; color: #3B2417; font-weight: 600; overflow-wrap: anywhere; }
+        .rule-row .r-by { font-size: 0.76rem; color: #9B7B6E; }
+        .rule-row .r-main { flex: 1 1 200px; min-width: 0; }
+        .rule-tag { font-size: 0.7rem; font-weight: 700; padding: 2px 10px; border-radius: 20px; background: #FDF1DC; color: #8A5A00; }
+        .rule-tag.block { background: #FBE4E1; color: #B03A2E; }
+        .rule-add { display: flex; gap: 8px; flex-wrap: wrap; padding: 6px 20px 16px; }
+        .rule-add input { flex: 1 1 220px; min-width: 0; font-family: 'Poppins', sans-serif; font-size: 0.86rem; border: 2px solid #E8D5C4; border-radius: 10px; padding: 8px 12px; background: #FAF6F1; color: #3B2417; }
+        .rules-intro { padding: 18px 20px 8px; }
+        .rules-intro h3 { font-size: 1rem; color: #3B2417; margin-bottom: 4px; }
+        .rules-intro p { font-size: 0.82rem; color: #9B7B6E; line-height: 1.5; }
+        [data-theme="dark"] .inbox-bar { border-bottom-color: #2a1f14; }
+        [data-theme="dark"] .rule-row { border-top-color: #2a1f14; }
+        [data-theme="dark"] .inbox-pick-all, [data-theme="dark"] .rule-row .r-addr, [data-theme="dark"] .rules-intro h3 { color: #EFE0CE; }
+        [data-theme="dark"] .rule-add input { background: #2a1f14; border-color: #4a3020; color: #EFE0CE; }
         .inbox-item:last-child { border-bottom: none; }
         .inbox-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: transparent; }
         .inbox-item.unread .inbox-dot { background: #7B3F5E; }
@@ -1003,6 +1023,7 @@
                         <button class="email-view-btn active" id="ev-inbox" onclick="showEmailView('inbox')">📥 Inbox <span class="email-pill" id="ev-inbox-count" style="display:none"></span></button>
                         <button class="email-view-btn" id="ev-write" onclick="openWrite()">✏️ Write</button>
                         <button class="email-view-btn" id="ev-sent" onclick="showEmailView('sent')">📤 Sent</button>
+                        <button class="email-view-btn" id="ev-spam" onclick="showEmailView('spam')">🚫 Spam &amp; blocked</button>
                         <a class="email-view-btn" id="ev-settings" href="sitemaintenance.html#email" style="display:none;text-decoration:none">⚙️ Email settings ↗</a>
                     </div>
 
@@ -1013,13 +1034,37 @@
                                 <select id="inbox-filter" onchange="renderInboxList()" style="font-family:'Poppins',sans-serif;font-size:0.85rem;border:2px solid #E8D5C4;border-radius:10px;padding:8px 12px;background:#FAF6F1;color:#3B2417"></select>
                                 <button class="btn btn-outline btn-sm" onclick="loadInbox()">↻ Refresh</button>
                             </div>
-                            <div class="table-card" id="inbox-list"></div>
+                            <div class="table-card">
+                                <div class="inbox-bar" id="inbox-bar" style="display:none">
+                                    <label class="inbox-pick-all"><input type="checkbox" id="inbox-pick-all" onchange="pickAllInbox(this.checked)"> <span id="inbox-pick-count">Select all</span></label>
+                                    <span id="inbox-bar-actions" style="display:none;gap:8px;flex-wrap:wrap">
+                                        <button class="btn btn-outline btn-sm" id="btn-bar-spam" onclick="markSenders(pickedMessages(), _folder === 'spam' ? 'allow' : 'spam')"></button>
+                                        <button class="btn btn-outline btn-sm" onclick="markSenders(pickedMessages(), 'block')">🚫 Block sender</button>
+                                        <button class="btn btn-sm btn-red" onclick="deleteInboxMessages(pickedMessages())">🗑️ Delete</button>
+                                    </span>
+                                </div>
+                                <div id="inbox-list"></div>
+                            </div>
+                            <div class="table-card" id="rules-card" style="display:none;margin-top:20px">
+                                <div class="rules-intro">
+                                    <h3>Spam and blocked addresses</h3>
+                                    <p><strong>Spam:</strong> their emails come here instead of the inbox. <strong>Blocked:</strong> new emails from them are thrown away and nobody sees them. This applies to every inbox.</p>
+                                </div>
+                                <form class="rule-add" id="rule-add" onsubmit="addRuleFromForm(event)">
+                                    <input type="text" id="rule-address" placeholder="name@example.com" autocomplete="off" aria-label="Email address to add">
+                                    <button type="submit" class="btn btn-outline btn-sm" value="spam">Add to spam</button>
+                                    <button type="submit" class="btn btn-sm btn-red" value="block">Block</button>
+                                </form>
+                                <div id="rules-list"></div>
+                            </div>
                         </div>
                         <div id="inbox-view" style="display:none">
                             <div class="section-header">
-                                <button class="btn btn-outline btn-sm" onclick="closeInboxMessage()">← Back to inbox</button>
-                                <div style="display:flex;gap:8px">
+                                <button class="btn btn-outline btn-sm" onclick="closeInboxMessage()">← Back</button>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap">
                                     <button class="btn btn-purple btn-sm" id="btn-inbox-reply">Reply</button>
+                                    <button class="btn btn-outline btn-sm" id="btn-inbox-spam"></button>
+                                    <button class="btn btn-outline btn-sm" id="btn-inbox-block">🚫 Block sender</button>
                                     <button class="btn btn-sm btn-red" id="btn-inbox-delete">Delete</button>
                                 </div>
                             </div>
@@ -2466,27 +2511,41 @@ async function renderSigPreview() {
     } catch {}
 }
 function showEmailView(v) {
-    ['inbox', 'write', 'sent'].forEach(k => {
-        document.getElementById('ep-' + k).classList.toggle('active', k === v);
-        document.getElementById('ev-' + k).classList.toggle('active', k === v);
-    });
-    if (v === 'inbox') closeInboxMessage();
+    // Inbox and Spam share one panel, showing a different folder
+    const panel = v === 'spam' ? 'inbox' : v;
+    ['inbox', 'write', 'sent'].forEach(k => document.getElementById('ep-' + k).classList.toggle('active', k === panel));
+    ['inbox', 'write', 'sent', 'spam'].forEach(k => document.getElementById('ev-' + k).classList.toggle('active', k === v));
+    if (panel === 'inbox') {
+        if (_folder !== v) { _folder = v; _picked.clear(); }
+        closeInboxMessage();
+        if (v === 'spam') loadInbox();
+    }
 }
 
 // ── INBOX ──
 let _inbox = [];
+let _spam = [];                 // emails from spam / blocked senders
+let _senderRules = [];          // the spam / blocked addresses
+let _folder = 'inbox';          // 'inbox' or 'spam'
 let _openMsg = null;
+const _picked = new Set();      // ids of the ticked emails
+
+function folderList() { return _folder === 'spam' ? _spam : _inbox; }
+function canManageEmail() { return currentUser.role !== 'viewer'; }
+function senderAddress(m) { return (m.from.match(/<([^<>]+)>\s*$/) || [null, m.from])[1].trim().toLowerCase(); }
 
 async function loadInbox() {
     const wrap = document.getElementById('inbox-list');
-    if (!_inbox.length) wrap.innerHTML = '<div class="email-empty">Loading…</div>';
+    if (!folderList().length) wrap.innerHTML = '<div class="email-empty">Loading…</div>';
     try {
-        const r = await api('/api/email/inbox');
-        _inbox = r.ok ? await r.json() : [];
+        const get = async u => { const r = await api(u); if (!r.ok) throw new Error('status ' + r.status); return r.json(); };
+        [_inbox, _spam, _senderRules] = await Promise.all([
+            get('/api/email/inbox'), get('/api/email/inbox?folder=spam'), get('/api/email/rules')]);
         updateInboxBadge();
         renderInboxList();
     } catch {
-        wrap.innerHTML = '<div class="email-empty">Could not load the inbox.</div>';
+        document.getElementById('inbox-bar').style.display = 'none';
+        wrap.innerHTML = '<div class="email-empty">Could not load your emails.</div>';
     }
 }
 
@@ -2499,12 +2558,22 @@ function updateInboxBadge() {
     });
 }
 
-function renderInboxList() {
+function shownMessages() {
     const f = document.getElementById('inbox-filter').value;
-    const list = f ? _inbox.filter(m => (m.to || []).concat(m.cc || []).includes(f)) : _inbox;
+    return f ? folderList().filter(m => (m.to || []).concat(m.cc || []).includes(f)) : folderList();
+}
+
+function renderInboxList() {
+    const list = shownMessages();
     const wrap = document.getElementById('inbox-list');
+    const manage = canManageEmail();
+    // Only keep ticks on emails that are still showing
+    const showing = new Set(list.map(m => m.id));
+    _picked.forEach(id => { if (!showing.has(id)) _picked.delete(id); });
+    updateInboxBar();
+    renderRules();
     if (!list.length) {
-        wrap.innerHTML = '<div class="email-empty"><div style="font-size:2rem;margin-bottom:8px">📭</div>No emails yet.</div>';
+        wrap.innerHTML = '<div class="email-empty"><div style="font-size:2rem;margin-bottom:8px">📭</div>' + (_folder === 'spam' ? 'No spam.' : 'No emails yet.') + '</div>';
         return;
     }
     const today = new Date().toDateString();
@@ -2514,7 +2583,8 @@ function renderInboxList() {
             ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
             : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
         const toTag = (m.to || [])[0] || '';
-        return `<div class="inbox-item ${m.read ? '' : 'unread'}" onclick="openInboxMessage('${escHtml(m.id)}')">
+        return `<div class="inbox-item ${m.read ? '' : 'unread'} ${manage ? 'pickable' : ''}" onclick="openInboxMessage('${escHtml(m.id)}')">
+            ${manage ? `<input type="checkbox" aria-label="Select this email" ${_picked.has(m.id) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="pickInbox('${escHtml(m.id)}', this.checked)">` : ''}
             <div class="inbox-dot"></div>
             <div style="min-width:0">
                 <div class="i-from">${escHtml(m.from)}</div>
@@ -2536,7 +2606,7 @@ async function openInboxMessage(id) {
         if (!r.ok) throw new Error('status ' + r.status);
         const m = await r.json();
         _openMsg = m;
-        const listItem = _inbox.find(x => x.id === id);
+        const listItem = _inbox.concat(_spam).find(x => x.id === id);
         if (listItem) { listItem.read = true; updateInboxBadge(); }
         const date = new Date(m.date).toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
         document.getElementById('inbox-view-head').innerHTML = `
@@ -2562,7 +2632,14 @@ async function openInboxMessage(id) {
             body.querySelector('pre').textContent = m.text || '(This email has no text.)';
         }
         document.getElementById('btn-inbox-reply').onclick = function () { replyToInboxMessage(m); };
-        document.getElementById('btn-inbox-delete').onclick = function () { deleteInboxMessage(m.id); };
+        const spamBtn = document.getElementById('btn-inbox-spam'), blockBtn = document.getElementById('btn-inbox-block'), delBtn = document.getElementById('btn-inbox-delete');
+        const rule = _senderRules.find(x => x.address === senderAddress(m));
+        spamBtn.textContent = !rule ? '⚠️ Mark as spam' : rule.type === 'block' ? '✓ Unblock' : '✓ Not spam';
+        spamBtn.onclick = function () { markSenders([m], rule ? 'allow' : 'spam'); };
+        blockBtn.onclick = function () { markSenders([m], 'block'); };
+        delBtn.onclick = function () { deleteInboxMessages([m]); };
+        spamBtn.style.display = delBtn.style.display = canManageEmail() ? '' : 'none';
+        blockBtn.style.display = canManageEmail() && !(rule && rule.type === 'block') ? '' : 'none';
     } catch (e) {
         document.getElementById('inbox-view-body').innerHTML = '<p style="color:#C0392B">Could not open this email.</p>';
     }
@@ -2575,14 +2652,97 @@ function closeInboxMessage() {
     renderInboxList();
 }
 
-async function deleteInboxMessage(id) {
-    const yes = await qdConfirm({ title: 'Delete this email?', html: 'It will be removed for everyone who can see this inbox. This can\'t be undone.', okText: 'Delete', icon: '🗑️', danger: true });
+// ── Ticking emails in the list ──
+function pickedMessages() { return shownMessages().filter(m => _picked.has(m.id)); }
+function pickInbox(id, on) {
+    if (on) _picked.add(id); else _picked.delete(id);
+    updateInboxBar();
+}
+function pickAllInbox(on) {
+    _picked.clear();
+    if (on) shownMessages().forEach(m => _picked.add(m.id));
+    renderInboxList();
+}
+function updateInboxBar() {
+    const total = shownMessages().length, n = _picked.size;
+    const all = document.getElementById('inbox-pick-all');
+    document.getElementById('inbox-bar').style.display = total && canManageEmail() ? 'flex' : 'none';
+    document.getElementById('inbox-pick-count').textContent = n ? n + ' selected' : 'Select all';
+    document.getElementById('inbox-bar-actions').style.display = n ? 'flex' : 'none';
+    document.getElementById('btn-bar-spam').textContent = _folder === 'spam' ? '✓ Move to inbox' : '⚠️ Mark as spam';
+    all.checked = n > 0 && n === total;
+    all.indeterminate = n > 0 && n < total;
+}
+
+async function deleteInboxMessages(msgs) {
+    if (!msgs.length) return;
+    const one = msgs.length === 1;
+    const yes = await qdConfirm({ title: one ? 'Delete this email?' : `Delete ${msgs.length} emails?`, html: (one ? 'It' : 'They') + ' will be removed for everyone who can see this inbox. This can\'t be undone.', okText: 'Delete', icon: '🗑️', danger: true });
     if (!yes) return;
-    const r = await api('/api/email/inbox/' + encodeURIComponent(id), { method: 'DELETE' });
-    if (!r.ok) { qdMessage('Could not delete', 'Something went wrong — please try again.'); return; }
-    _inbox = _inbox.filter(m => m.id !== id);
-    updateInboxBadge();
-    closeInboxMessage();
+    try {
+        const r = await api('/api/email/inbox/delete', { method: 'POST', body: JSON.stringify({ ids: msgs.map(m => m.id) }) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error);
+        const gone = new Set(data.deleted);
+        _inbox = _inbox.filter(m => !gone.has(m.id));
+        _spam  = _spam.filter(m => !gone.has(m.id));
+        _picked.clear();
+        updateInboxBadge();
+        closeInboxMessage();
+    } catch (e) { qdMessage('Could not delete', 'Something went wrong — please try again.'); }
+}
+
+// ── Spam and blocked senders ──
+// type: 'spam', 'block', or 'allow' (take them off the list, so their emails go back to the inbox)
+async function markSenders(msgs, type) {
+    if (msgs.length) await setSenderRule([...new Set(msgs.map(senderAddress))], type);
+}
+async function setSenderRule(addresses, type) {
+    const who = addresses.length === 1 ? addresses[0] : addresses.length + ' senders';
+    const names = '<strong>' + addresses.map(escHtml).join('<br>') + '</strong><br><br>';
+    const ask = {
+        spam:  { title: 'Mark as spam?', okText: 'Mark as spam', icon: '⚠️', html: names + 'All their emails, now and in future, will go to Spam instead of the inbox.' },
+        block: { title: 'Block ' + who + '?', okText: 'Block', icon: '🚫', danger: true, html: names + 'New emails from them will be thrown away and nobody will see them. Emails you already have from them move to Spam. You can unblock them later.' },
+        allow: { title: 'Allow ' + who + '?', okText: 'Allow', icon: '📥', html: names + 'All their emails will go to the inbox again.' },
+    }[type];
+    if (!(await qdConfirm(ask))) return false;
+    try {
+        const r = await api('/api/email/rules', { method: 'POST', body: JSON.stringify({ addresses, type }) });
+        const data = await r.json();
+        if (!r.ok) { qdMessage('Could not save', escHtml(data.error || 'Please try again.')); return false; }
+        _senderRules = data;
+        // Put each email in the folder it now belongs to
+        const listed = new Set(data.map(x => x.address));
+        const all = _inbox.concat(_spam).sort((a, b) => new Date(b.date) - new Date(a.date));
+        _inbox = all.filter(m => !listed.has(senderAddress(m)));
+        _spam  = all.filter(m => listed.has(senderAddress(m)));
+        _picked.clear();
+        updateInboxBadge();
+        closeInboxMessage();
+        return true;
+    } catch (e) { qdMessage('Could not save', 'Check your connection and try again.'); return false; }
+}
+function renderRules() {
+    document.getElementById('rules-card').style.display = _folder === 'spam' ? 'block' : 'none';
+    const manage = canManageEmail();
+    document.getElementById('rule-add').style.display = manage ? '' : 'none';
+    document.getElementById('rules-list').innerHTML = _senderRules.map((r, i) => {
+        const block = r.type === 'block';
+        return `<div class="rule-row">
+            <div class="r-main"><div class="r-addr">${escHtml(r.address)}</div>
+            <div class="r-by">Added by ${escHtml(r.byName)} · ${new Date(r.at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</div></div>
+            <span class="rule-tag ${block ? 'block' : ''}">${block ? 'Blocked' : 'Spam'}</span>
+            ${manage ? `<button class="btn btn-outline btn-sm" onclick="setSenderRule([_senderRules[${i}].address], '${block ? 'spam' : 'block'}')">${block ? 'Change to spam' : 'Block'}</button>
+            <button class="btn btn-outline btn-sm" onclick="setSenderRule([_senderRules[${i}].address], 'allow')">${block ? 'Unblock' : 'Not spam'}</button>` : ''}
+        </div>`;
+    }).join('') || '<div class="email-empty">No addresses added yet.</div>';
+}
+async function addRuleFromForm(ev) {
+    ev.preventDefault();
+    const input = document.getElementById('rule-address');
+    const address = input.value.trim().toLowerCase();
+    if (!address) { input.focus(); return; }
+    if (await setSenderRule([address], ev.submitter ? ev.submitter.value : 'spam')) input.value = '';
 }
 
 function replyToInboxMessage(m) {
