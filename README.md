@@ -51,6 +51,7 @@ All routes live under `/api/`. Main endpoints:
 - `POST /api/contact`, then `GET /api/contacts` and `PUT` / `DELETE /api/contacts/:id`
 - `POST /api/member-login` and `POST /api/member-google-login`
 - `GET` / `PUT /api/members`
+- Received emails (staff): `GET /api/email/inbox` (`?folder=spam` for spam), `GET` / `DELETE /api/email/inbox/:id`, `POST /api/email/inbox/delete` (several at once), `GET` / `POST /api/email/rules` (spam and blocked senders)
 - `POST /api/reset`
 
 ## Local development

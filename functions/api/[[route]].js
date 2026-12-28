@@ -139,7 +139,7 @@ async function verifyResendWebhook(secret, headers, rawBody) {
 
 // "Name <a@b.com>" -> "a@b.com"
 function bareAddress(a) {
-    const m = String(a || '').match(/<([^>]+)>/);
+    const m = String(a || '').match(/<([^<>]+)>\s*$/);
     return (m ? m[1] : String(a || '')).trim().toLowerCase();
 }
 function addrList(v) {
@@ -589,6 +589,22 @@ export async function onRequest(context) {
     }
     async function writeInbox(list) {
         await env.QD_DATA.put('inbox:index', JSON.stringify(list));
+    }
+    // Senders marked as spam or blocked: [{ address, type: 'spam' | 'block', byName, at }]
+    //   spam  = their emails go to the Spam folder instead of the inbox
+    //   block = new emails from them are not kept at all (ones already here show in Spam)
+    // Messages aren't changed: the folder comes from this list, so undoing it puts their emails back.
+    async function readSenderRules() {
+        const raw = await env.QD_DATA.get('inbox:rules');
+        return raw ? JSON.parse(raw) : [];
+    }
+    function ruleFor(rules, from) {
+        const a = bareAddress(from);
+        return rules.find(r => r.address === a) || null;
+    }
+    // Only people with an email address (or builders) can use the inbox and its spam / block list
+    function hasEmailAccess(d, user) {
+        return user.role === 'builder' || allowedSenders(d, user).length > 0;
     }
     // Can this person see this message? (it was sent to one of their addresses)
     function canSeeMessage(d, user, m) {
@@ -1076,6 +1092,10 @@ export async function onRequest(context) {
             const resendId = meta.email_id || meta.id;
             if (!resendId) return json({ error: 'No email id' }, 400);
 
+            const rules = await readSenderRules();
+            const isBlocked = from => (ruleFor(rules, from) || {}).type === 'block';
+            if (isBlocked(meta.from)) return json({ ok: true, blocked: true });
+
             const list = await readInbox();
             if (list.some(m => m.resendId === resendId)) return json({ ok: true, duplicate: true }); // Resend retried
 
@@ -1111,19 +1131,68 @@ export async function onRequest(context) {
                 attachments: (full.attachments || meta.attachments || []).map(a => a.filename || 'attachment'),
                 readBy: [],
             };
+            if (isBlocked(msg.from)) return json({ ok: true, blocked: true });
             await env.QD_DATA.put('inbox:msg:' + id, JSON.stringify({ text: text.slice(0, 200000), html: html.slice(0, 500000) }));
             list.unshift(msg);
-            const removed = list.splice(INBOX_MAX);
+            // Full? Drop the oldest spam first, so spam never pushes out real emails
+            const removed = [];
+            while (list.length > INBOX_MAX) {
+                const oldestSpam = list.findLastIndex(m => ruleFor(rules, m.from));
+                removed.push(...list.splice(oldestSpam > -1 ? oldestSpam : list.length - 1, 1));
+            }
             await writeInbox(list);
             await Promise.all(removed.map(m => env.QD_DATA.delete('inbox:msg:' + m.id)));
             return json({ ok: true });
         }
 
         // GET /api/email/inbox — messages sent to the addresses this person has access to
+        // (?folder=spam gives the ones from spam / blocked senders instead)
         if (route === 'email/inbox' && method === 'GET') {
             const d = await readData();
-            const list = (await readInbox()).filter(m => canSeeMessage(d, me, m));
+            const rules = await readSenderRules();
+            const wantSpam = url.searchParams.get('folder') === 'spam';
+            const list = (await readInbox()).filter(m => canSeeMessage(d, me, m) && !!ruleFor(rules, m.from) === wantSpam);
             return json(list.map(m => ({ ...m, read: (m.readBy || []).includes(me.id), readBy: undefined })));
+        }
+
+        // POST /api/email/inbox/delete — delete several emails at once: { ids: [...] }
+        if (route === 'email/inbox/delete' && method === 'POST') {
+            const b = await request.json();
+            const ids = new Set((Array.isArray(b.ids) ? b.ids : []).map(String));
+            const d = await readData();
+            const list = await readInbox();
+            const gone = list.filter(m => ids.has(m.id) && canSeeMessage(d, me, m));
+            if (!gone.length) return json({ error: 'Not found' }, 404);
+            await writeInbox(list.filter(m => !gone.includes(m)));
+            await Promise.all(gone.map(m => env.QD_DATA.delete('inbox:msg:' + m.id)));
+            return json({ ok: true, deleted: gone.map(m => m.id) });
+        }
+
+        // GET /api/email/rules — senders marked as spam or blocked
+        if (route === 'email/rules' && method === 'GET') {
+            if (!hasEmailAccess(await readData(), me)) return json({ error: 'You don\'t have an email inbox.' }, 403);
+            return json(await readSenderRules());
+        }
+
+        // POST /api/email/rules — { addresses: [...], type: 'spam' | 'block' | 'allow' }  (allow = take off the list)
+        if (route === 'email/rules' && method === 'POST') {
+            if (!hasEmailAccess(await readData(), me)) return json({ error: 'You don\'t have an email inbox.' }, 403);
+            const b = await request.json();
+            if (!['spam', 'block', 'allow'].includes(b.type)) return json({ error: 'Choose spam, block or allow.' }, 400);
+            const addresses = [...new Set((Array.isArray(b.addresses) ? b.addresses : []).map(bareAddress))];
+            if (!addresses.length) return json({ error: 'Please enter an email address.' }, 400);
+            const rules = (await readSenderRules()).filter(r => !addresses.includes(r.address));
+            if (b.type !== 'allow') {
+                const bad = addresses.find(a => !EMAIL_RE.test(a));
+                if (bad !== undefined) return json({ error: 'This email address doesn\'t look right: ' + bad }, 400);
+                // Our own alerts (Contact Us, new orders) come from these addresses
+                const own = addresses.find(a => a.endsWith('@' + EMAIL_DOMAIN));
+                if (own) return json({ error: `${own} is one of your own addresses, so it can't be marked as spam or blocked.` }, 400);
+                const at = new Date().toISOString();
+                rules.unshift(...addresses.map(address => ({ address, type: b.type, byName: me.name, at })));
+            }
+            await env.QD_DATA.put('inbox:rules', JSON.stringify(rules));
+            return json(rules);
         }
 
         // GET / DELETE /api/email/inbox/:id
